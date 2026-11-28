@@ -139,7 +139,7 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
 
 <script>
 'use strict';
-const BUILD = 'build-20261128-09';
+const BUILD = 'build-20261128-10';
 const URL_TF = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js';
 const URL_COCO = 'https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js';
 
@@ -846,27 +846,44 @@ function rectVideo(){
 /* ---------- carriles ---------- */
 function detectarCarriles(){
   const LW = 320, LH = Math.max(90, Math.round(320 * video.videoHeight / video.videoWidth));
-  if (lc.width !== LW || lc.height !== LH) { lc.width = LW; lc.height = LH; }
+  if (lc.width !== LW || lc.height !== LH) { lc.width = LW; lc.height = LH; carril.hz = null; carril.vx = null; }
   lx.drawImage(video, 0, 0, LW, LH);
   const px = lx.getImageData(0, 0, LW, LH).data;
-  const yH = Math.round(LH * cfg.horizonte / 100);
-  const y0 = Math.min(LH - 4, yH + Math.round(LH * 0.06)), y1 = Math.round(LH * 0.95);
   const cx = LW / 2 + cfg.centro / 100 * LW;
+  // Horizonte: empieza en el del ajuste y se corrige solo con el punto donde se juntan las dos líneas
+  if (carril.hzCfg !== cfg.horizonte) { carril.hzCfg = cfg.horizonte; carril.hz = null; carril.vx = null; }
+  const yH = Math.round(carril.hz != null ? carril.hz : LH * cfg.horizonte / 100);
+  const vx = carril.vx != null ? carril.vx : cx;
+  carril.yHz = yH;
+  const y0 = Math.min(LH - 4, yH + Math.round(LH * 0.07)), y1 = Math.round(LH * 0.95);
   carril.LW = LW; carril.LH = LH; carril.yIni = y0;
-  const lum = new Float32Array(LW), ptsL = [], ptsR = [];
+  const lum = new Float32Array(LW), sat = new Float32Array(LW), ama = new Uint8Array(LW), ptsL = [], ptsR = [];
+  // Asfalto = gris (poco color) y no tan claro como el cielo
+  const asfalto = x => sat[x] < 48 && lum[x] < 205;
+  // Lo que hay dentro de un coche, camión o persona detectados no es pintura del suelo
+  const kv = LW / video.videoWidth, cajas = pistas.map(p => [p.box[0] * kv, p.box[1] * kv, (p.box[0] + p.box[2]) * kv, (p.box[1] + p.box[3]) * kv]);
+  const enCaja = (x, y) => cajas.some(c => x >= c[0] && x <= c[2] && y >= c[1] && y <= c[3]);
   for (let y = y0; y < y1; y += 2) {
     const f = (y - yH) / (LH - yH);
     const k = Math.max(2, Math.round(2 + f * 9));
     let suma = 0;
-    for (let x = 0; x < LW; x++) { const i = (y * LW + x) * 4; const l = 0.3 * px[i] + 0.59 * px[i+1] + 0.11 * px[i+2]; lum[x] = l; suma += l; }
+    for (let x = 0; x < LW; x++) {
+      const i = (y * LW + x) * 4, r = px[i], g = px[i+1], b = px[i+2];
+      const l = 0.3 * r + 0.59 * g + 0.11 * b; lum[x] = l; suma += l;
+      sat[x] = Math.max(r, g, b) - Math.min(r, g, b);
+      ama[x] = r > 120 && g > 95 && b < g - 35 ? 1 : 0;
+    }
     const media = suma / LW, mitad = LW * (0.1 + 0.85 * f);
     const xa = Math.max(k, Math.floor(LW / 2 - mitad)), xb = Math.min(LW - k - 1, Math.ceil(LW / 2 + mitad));
+    // Separación izquierda/derecha: la recta que va del punto de fuga al centro de tu vehículo
+    const xd = vx + (cx - vx) * f;
     let racha = false, ini = 0;
     for (let x = xa; x <= xb + 1; x++) {
       const c = lum[x];
-      const ok = x <= xb && (c - Math.max(lum[x-k], lum[x+k]) > 20) && c > media + 12;
+      const ok = x <= xb && (c - Math.max(lum[x-k], lum[x+k]) > 20) && c > media + 12
+        && (sat[x] < 60 || ama[x]) && asfalto(x - k) && asfalto(x + k);
       if (ok && !racha) { racha = true; ini = x; }
-      else if (!ok && racha) { racha = false; if (x - ini <= 2 * k + 2) { const m = (ini + x - 1) / 2; (m < LW / 2 ? ptsL : ptsR).push([m, y]); } }
+      else if (!ok && racha) { racha = false; if (x - ini <= 2 * k + 2) { const m = (ini + x - 1) / 2; if (!enCaja(m, y)) (m < xd ? ptsL : ptsR).push([m, y]); } }
     }
   }
   carril.pts = cfg.verAnalisis ? ptsL.concat(ptsR) : [];
@@ -878,13 +895,26 @@ function detectarCarriles(){
   let sl = 0, nl = 0;
   for (let i = 0; i < px.length; i += 64) { sl += 0.3 * px[i] + 0.59 * px[i+1] + 0.11 * px[i+2]; nl++; }
   if (nl) entorno.luz = entorno.luz == null ? sl / nl : entorno.luz * 0.95 + (sl / nl) * 0.05;
-  carril.L = suavizarLinea(carril.L, ransac(ptsL, -1));
-  carril.R = suavizarLinea(carril.R, ransac(ptsR, 1));
+  let nL = ransac(ptsL, -1, yH, cx), nR = ransac(ptsR, 1, yH, cx);
+  // Las dos líneas de un carril se juntan a lo lejos, cerca del horizonte. Si no, una de las dos es otra cosa
+  if (nL && nR) {
+    const yi = (nR.b - nL.b) / (nL.a - nR.a), xi = nL.a * yi + nL.b;
+    const ancho = (nR.a * LH + nR.b) - (nL.a * LH + nL.b);
+    const ok = isFinite(yi) && yi > LH * 0.12 && yi < LH * 0.78 && xi > -LW * 0.2 && xi < LW * 1.2 && ancho > LW * 0.2 && ancho < LW * 1.6;
+    if (!ok) { if (nL.n >= nR.n) nR = null; else nL = null; }
+    else {
+      const yLim = Math.max(LH * 0.2, Math.min(LH * 0.72, yi));
+      carril.hz = carril.hz == null ? yLim : carril.hz * 0.9 + yLim * 0.1;
+      carril.vx = carril.vx == null ? xi : carril.vx * 0.9 + xi * 0.1;
+    }
+  }
+  carril.L = suavizarLinea(carril.L, nL);
+  carril.R = suavizarLinea(carril.R, nR);
   // ¿Línea continua o discontinua? Se mira qué parte de la línea tiene pintura
   for (const [lado, ln, pts] of [['L', carril.L, ptsL], ['R', carril.R, ptsR]]) {
     if (!ln || ln.conf < 0.3) { carril['tipo' + lado] = null; carril['cob' + lado] = null; continue; }
     const filas = new Set(); for (const q of pts) if (Math.abs(ln.a * q[1] + ln.b - q[0]) < 3) filas.add(q[1]);
-    let n = 0, con = 0; for (let y = y0; y < y1; y += 2) { n++; if (filas.has(y)) con++; }
+    let n = 0, con = 0; for (let y = y0; y < y1; y += 2) { if (y < ln.yTop || y > ln.yBot) continue; n++; if (filas.has(y)) con++; }
     const cob = n ? con / n : 0, prev = carril['cob' + lado];
     const c = prev == null ? cob : prev * 0.85 + cob * 0.15; carril['cob' + lado] = c;
     if (c > 0.72) carril['tipo' + lado] = 'continua'; else if (c < 0.55) carril['tipo' + lado] = 'discontinua';
@@ -904,39 +934,56 @@ function detectarCarriles(){
   if (salida) carril.ultLado = salida;
   carril.salida = salida;
 }
-function ransac(p, signo){
+function ransac(p, signo, yH, cx){
   // Busca líneas candidatas y se queda con la más cercana al centro (las de tu carril),
   // no con la más larga (que suele ser el borde continuo de la carretera)
   if (p.length < 10) return null;
+  const LW = carril.LW, yB = carril.LH;
   const cands = []; let maxN = 0;
-  for (let it = 0; it < 120; it++) {
+  for (let it = 0; it < 150; it++) {
     const p1 = p[(Math.random() * p.length) | 0], p2 = p[(Math.random() * p.length) | 0];
     if (Math.abs(p1[1] - p2[1]) < 6) continue;
     const a = (p2[0] - p1[0]) / (p2[1] - p1[1]);
     if ((signo < 0 ? a > -0.15 : a < 0.15) || Math.abs(a) > 6) continue;
-    const b = p1[0] - a * p1[1]; let n = 0;
+    const b = p1[0] - a * p1[1];
+    // Una línea de tu carril llega abajo por su lado y apunta hacia el horizonte, no al cielo ni fuera de la imagen
+    const xB = a * yB + b, xH = a * yH + b;
+    if (signo < 0 ? xB > cx + LW * 0.05 : xB < cx - LW * 0.05) continue;
+    if (xH < -LW * 0.3 || xH > LW * 1.3) continue;
+    let n = 0;
     for (const q of p) if (Math.abs(a * q[1] + b - q[0]) < 3) n++;
     if (n >= 10) { cands.push([a, b, n]); if (n > maxN) maxN = n; }
   }
   if (!cands.length) return null;
-  const yB = carril.LH, cx = carril.LW / 2 + cfg.centro / 100 * carril.LW;
-  let mejor = null, mejorD = Infinity;
-  for (const c of cands) {
-    if (c[2] < Math.max(10, maxN * 0.3)) continue;
-    const d = Math.abs(c[0] * yB + c[1] - cx);
-    if (d < mejorD) { mejorD = d; mejor = c; }
+  let mejorD = Infinity;
+  const validos = cands.filter(c => c[2] >= Math.max(10, maxN * 0.3));
+  for (const c of validos) mejorD = Math.min(mejorD, Math.abs(c[0] * yB + c[1] - cx));
+  // De las que están junto a tu carril, la que pasa por más pintura (evita rectas torcidas por puntos sueltos)
+  let mejor = null;
+  for (const c of validos) if (Math.abs(c[0] * yB + c[1] - cx) <= mejorD + LW * 0.04 && (!mejor || c[2] > mejor[2])) mejor = c;
+  // Ajuste fino: se recalcula la recta con sus puntos varias veces para que quede encima de la pintura
+  let a = mejor[0], b = mejor[1], n = 0, yTop = Infinity, yBot = -Infinity;
+  for (let vuelta = 0; vuelta < 3; vuelta++) {
+    let sy = 0, sx = 0, syy = 0, sxy = 0; n = 0; yTop = Infinity; yBot = -Infinity;
+    for (const q of p) if (Math.abs(a * q[1] + b - q[0]) < 3) {
+      sy += q[1]; sx += q[0]; syy += q[1] * q[1]; sxy += q[0] * q[1]; n++;
+      if (q[1] < yTop) yTop = q[1]; if (q[1] > yBot) yBot = q[1];
+    }
+    const den = n * syy - sy * sy;
+    if (n < 2 || Math.abs(den) < 1e-6) break;
+    const na = (n * sxy - sx * sy) / den;
+    if ((signo < 0 ? na > -0.15 : na < 0.15) || Math.abs(na) > 6) break;
+    a = na; b = (sx - na * sy) / n;
   }
-  let sy = 0, sx = 0, syy = 0, sxy = 0, n = 0;
-  for (const q of p) if (Math.abs(mejor[0] * q[1] + mejor[1] - q[0]) < 3) { sy += q[1]; sx += q[0]; syy += q[1] * q[1]; sxy += q[0] * q[1]; n++; }
-  const den = n * syy - sy * sy;
-  if (Math.abs(den) < 1e-6) return {a:mejor[0], b:mejor[1]};
-  const a = (n * sxy - sx * sy) / den;
-  return {a, b:(sx - a * sy) / n};
+  if (n < 10) return null;
+  // Solo se pinta donde de verdad se ha visto pintura en el suelo (yTop → yBot)
+  return {a, b, n, yTop, yBot};
 }
 function suavizarLinea(vieja, nueva){
   if (nueva) {
-    if (!vieja) return {a:nueva.a, b:nueva.b, conf:0.35};
-    return {a:vieja.a * 0.65 + nueva.a * 0.35, b:vieja.b * 0.65 + nueva.b * 0.35, conf:Math.min(1, vieja.conf + 0.2)};
+    if (!vieja) return {a:nueva.a, b:nueva.b, conf:0.35, yTop:nueva.yTop, yBot:nueva.yBot};
+    return {a:vieja.a * 0.65 + nueva.a * 0.35, b:vieja.b * 0.65 + nueva.b * 0.35, conf:Math.min(1, vieja.conf + 0.2),
+      yTop:vieja.yTop * 0.7 + nueva.yTop * 0.3, yBot:vieja.yBot * 0.7 + nueva.yBot * 0.3};
   }
   if (!vieja) return null;
   const c = vieja.conf - 0.08;
@@ -1094,14 +1141,17 @@ function dibujar(ahora){
   const aP = (x, y) => [r.ox + x * k * r.s, r.oy + y * k * r.s];
   if (cfg.verAnalisis) {
     ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.setLineDash([4, 6]);
-    const yh = carril.LH * cfg.horizonte / 100, [hx1, hy] = aP(0, yh), [hx2] = aP(carril.LW, yh);
+    const yh = carril.yHz != null ? carril.yHz : carril.LH * cfg.horizonte / 100, [hx1, hy] = aP(0, yh), [hx2] = aP(carril.LW, yh);
     ctx.beginPath(); ctx.moveTo(hx1, hy); ctx.lineTo(hx2, hy); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = '#5BD48A';
     for (const [x, y] of carril.pts) { const [a, b] = aP(x, y); ctx.fillRect(a - 1.5, b - 1.5, 3, 3); }
   }
-  const {L, R} = carril, yA = carril.yIni, yB = carril.LH;
+  const {L, R} = carril;
   const colCarril = carril.salida ? '#F5A524' : '#4CC2FF';
+  // Cada línea se pinta solo en el tramo de carretera donde se ha visto la pintura
+  const tramo = ln => [Math.max(carril.yIni, ln.yTop != null ? ln.yTop : carril.yIni), Math.min(carril.LH, ln.yBot != null ? ln.yBot : carril.LH)];
   if (L && R && L.conf > 0.3 && R.conf > 0.3) {
+    const [tL, bL] = tramo(L), [tR, bR] = tramo(R), yA = Math.max(tL, tR), yB = Math.max(bL, bR);
     const p = [aP(L.a * yA + L.b, yA), aP(R.a * yA + R.b, yA), aP(R.a * yB + R.b, yB), aP(L.a * yB + L.b, yB)];
     ctx.fillStyle = carril.salida ? 'rgba(245,165,36,.18)' : 'rgba(76,194,255,.16)';
     ctx.beginPath(); p.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fill();
@@ -1110,7 +1160,7 @@ function dibujar(ahora){
   for (const [ln, tipo] of [[L, carril.tipoL], [R, carril.tipoR]]) {
     if (!ln || ln.conf < 0.3) continue;
     ctx.setLineDash(tipo === 'continua' ? [] : [18, 14]);
-    const [x1, y1] = aP(ln.a * yA + ln.b, yA), [x2, y2] = aP(ln.a * yB + ln.b, yB);
+    const [yA, yB] = tramo(ln), [x1, y1] = aP(ln.a * yA + ln.b, yA), [x2, y2] = aP(ln.a * yB + ln.b, yB);
     ctx.globalAlpha = Math.min(1, ln.conf + 0.2); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
   }
   ctx.globalAlpha = 1; ctx.setLineDash([]);
