@@ -1,0 +1,1762 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0E13">
+<title>VisiónRuta</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--fondo:#0B0E13;--panel:#141922;--panel2:#1B212C;--borde:#2C3442;--texto:#F2F4F7;--suave:#B8C0CC;--tenue:#8C96A5;--azul:#4CC2FF;--ambar:#F5A524;--rojo:#FF5A4E;--verde:#5BD48A}
+html.claro{--fondo:#E9EDF2;--panel:#FFFFFF;--panel2:#F3F5F8;--borde:#CBD3DD;--texto:#121820;--suave:#46505E;--tenue:#5E6878}
+html.claro .boton.activo{background:#FDE3E1;color:#7A1410}
+.hud{--texto:#F2F4F7;--suave:#B8C0CC;color:var(--texto)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--fondo);color:var(--texto);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+button{font-family:inherit}
+#app{position:fixed;inset:0;display:flex;flex-direction:column}
+#escena{position:relative;flex:1 1 auto;min-height:0;background:#000;overflow:hidden}
+#video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#capa{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#lateral{flex:0 0 34%;display:flex;flex-direction:column;background:var(--fondo);min-height:0;min-width:0}
+@media (orientation:landscape){#app{flex-direction:row}#lateral{flex:0 0 32%}}
+#caja3d{position:relative;flex:1 1 auto;min-height:0;margin:10px 10px 0;border-radius:14px;background:var(--panel);overflow:hidden}
+#lienzo3d{position:absolute;inset:0;width:100%;height:100%}
+#titulo3d{position:absolute;left:12px;top:8px;font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--suave)}
+#resumen3d{position:absolute;right:12px;top:8px;font-size:12px;color:var(--tenue)}
+#barra{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:10px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+.boton{min-height:52px;border-radius:12px;border:1px solid var(--borde);background:var(--panel2);color:var(--texto);font-size:13px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:4px}
+.boton svg{width:20px;height:20px}
+.boton.activo{background:#3A1214;border-color:var(--rojo);color:#FFD2CF}
+.hud{position:absolute;background:rgba(11,14,19,.82);border-radius:14px}
+#hudVel{left:12px;top:12px;padding:8px 12px;display:flex;flex-direction:column;min-width:78px}
+#vel{font-size:38px;font-weight:800;line-height:1}
+#velUd{font-size:12px;color:var(--suave);font-weight:500}
+#hudEstado{right:12px;top:12px;padding:6px 10px;font-size:12px;color:var(--suave);display:flex;align-items:center;gap:6px;max-width:60%}
+#puntoRec{width:10px;height:10px;border-radius:50%;background:var(--rojo);display:none}
+#hudLimite{right:12px;top:48px;display:none;flex-direction:column;align-items:center;gap:3px;background:none}
+#limCirculo{width:60px;height:60px;border-radius:50%;background:#fff;border:6px solid #D92D20;color:#111;font-weight:800;font-size:21px;display:flex;align-items:center;justify-content:center}
+#limFuente{font-size:10px;color:#F2F4F7;background:rgba(11,14,19,.82);border-radius:6px;padding:2px 6px}
+#hudLimite.exceso #limCirculo{box-shadow:0 0 0 4px #F5A524}
+#hudVia{left:12px;top:96px;padding:6px 10px;font-size:12px;color:var(--texto);max-width:62%;display:none;flex-direction:column;gap:2px}
+#hudVia .sub{color:var(--suave)}
+#hudVia .radar{color:#FFD58A;font-weight:700}
+#hudVia .radar.mal{color:#FFB4AE}
+#hudVia .radar.bien{color:#9BE7B7}
+#hudSenales{left:12px;right:12px;bottom:58px;display:flex;flex-wrap:wrap;gap:6px;background:none;pointer-events:none}
+.senal{background:rgba(11,14,19,.86);border-radius:10px;padding:5px 9px;font-size:13px;font-weight:600;color:#F2F4F7;display:flex;align-items:center;gap:6px}
+.senal i{width:9px;height:9px;border-radius:50%;display:inline-block;flex-shrink:0}
+#hudCarril{left:12px;right:12px;bottom:12px;padding:9px 12px;display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600}
+#hudCarril svg{flex-shrink:0}
+#aviso{position:absolute;left:50%;top:22%;transform:translateX(-50%);padding:12px 18px;border-radius:14px;font-size:20px;font-weight:800;text-align:center;display:none;max-width:90%;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+#aviso.peligro{display:block;background:var(--rojo);color:#1A0302}
+#aviso.aviso{display:block;background:var(--ambar);color:#1F1300}
+#aviso.info{display:block;background:var(--azul);color:#04121C}
+/* pantalla de inicio */
+#inicio{position:fixed;inset:0;z-index:20;background:var(--fondo);overflow:auto;display:flex;justify-content:center;padding:28px 18px}
+#inicio .caja{width:100%;max-width:480px;display:flex;flex-direction:column;gap:14px}
+#inicio h1{margin:0;font-size:30px;font-weight:800}
+.build{font-size:12px;color:var(--tenue);font-family:ui-monospace,monospace}
+#inicio p{margin:0;color:var(--suave);line-height:1.45;font-size:15px}
+.grande{min-height:58px;border-radius:14px;border:0;font-size:17px;font-weight:700;padding:0 16px}
+.prim{background:var(--azul);color:#04121C}
+.secu{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)}
+#estadoCarga{font-size:14px;color:var(--suave);min-height:20px}
+#estadoCarga.error{color:#FFB4AE}
+.nota{background:var(--panel);border-radius:12px;padding:12px 14px;font-size:14px;color:var(--suave);line-height:1.45}
+.nota b{color:var(--texto)}
+/* ajustes */
+dialog{border:0;border-radius:18px;background:var(--panel);color:var(--texto);padding:0;width:min(520px,94vw);max-height:90vh}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+.dlgCab{position:sticky;top:0;background:var(--panel);display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--borde);z-index:1}
+.dlgCab h2{margin:0;font-size:19px}
+.dlgCuerpo{padding:6px 16px 18px}
+.dlgCuerpo h3{font-size:13px;letter-spacing:.06em;color:var(--suave);margin:18px 0 6px}
+.fila{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;border-bottom:1px solid var(--borde)}
+.fila label{font-size:15px;flex:1}
+.fila small{display:block;color:var(--tenue);font-size:12px;margin-top:2px}
+.fila input[type=checkbox]{width:26px;height:26px;accent-color:var(--azul)}
+.rango{flex-direction:column;align-items:stretch;padding:8px 0;gap:4px}
+.rango .top{display:flex;justify-content:space-between;font-size:15px}
+.rango output{color:var(--azul);font-weight:700}
+.rango input{width:100%;accent-color:var(--azul);height:30px}
+select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde);border-radius:10px;min-height:44px;padding:0 10px;font-size:15px}
+.cerrar{min-width:44px;min-height:44px;border-radius:12px;border:1px solid var(--borde);background:var(--panel2);color:var(--texto);font-size:15px;font-weight:600;padding:0 14px}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="escena">
+    <video id="video" playsinline muted autoplay></video>
+    <canvas id="capa"></canvas>
+    <div class="hud" id="hudVel"><span id="vel">--</span><span id="velUd">km/h · sin GPS</span></div>
+    <div class="hud" id="hudEstado"><span id="puntoRec"></span><span id="estado">Parado</span></div>
+    <div class="hud" id="hudLimite"><div id="limCirculo">--</div><span id="limFuente"></span></div>
+    <div class="hud" id="hudVia"><span id="viaNombre"></span><span class="sub" id="viaDatos"></span><span class="radar" id="viaRadar"></span><span class="radar" id="viaLimit"></span></div>
+    <div class="hud" id="hudSenales"></div>
+    <div class="hud" id="hudCarril">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#4CC2FF" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 21 L9 3"/><path d="M19 21 L15 3"/><path d="M12 6v3"/><path d="M12 13v3"/></svg>
+      <span id="txtCarril">Buscando las líneas del carril…</span>
+    </div>
+    <div id="aviso" role="alert"></div>
+  </div>
+  <div id="lateral">
+    <div id="caja3d">
+      <canvas id="lienzo3d"></canvas>
+      <span id="titulo3d">VISTA 3D</span>
+      <span id="resumen3d"></span>
+    </div>
+    <div id="barra">
+      <button class="boton" id="bAjustes" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Ajustes</button>
+      <button class="boton" id="bGrabar" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg><span id="txtGrabar">Grabar</span></button>
+      <button class="boton" id="bCompleta" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Pantalla</button>
+      <button class="boton" id="bParar" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Parar</button>
+    </div>
+  </div>
+</div>
+
+<div id="inicio">
+  <div class="caja">
+    <h1>VisiónRuta</h1>
+    <span class="build" id="marcaBuild"></span>
+    <p>Pon el móvil en el parabrisas mirando a la carretera, enchufado al cargador. La app detecta coches, camiones, motos y personas, sigue las líneas de tu carril y te avisa.</p>
+    <button class="grande prim" id="bCamara" type="button">Usar la cámara</button>
+    <button class="grande secu" id="bVideo" type="button">Probar con un vídeo</button>
+    <input type="file" id="archivoVideo" accept="video/*" hidden>
+    <button class="grande secu" id="bAjustesIni" type="button">Ajustes</button>
+    <div id="estadoCarga" role="status"></div>
+    <div class="nota"><b>Solo es una ayuda.</b> Las distancias son aproximadas y la app puede fallar con lluvia, de noche o con el sol de frente. No mires la pantalla mientras conduces: los avisos suenan y se dicen en voz alta.</div>
+    <div class="nota">Todo se analiza en el propio móvil: las imágenes no se envían a internet. Solo la primera vez descarga el detector (unos 5 MB); después funciona sin cobertura.</div>
+  </div>
+</div>
+
+<dialog id="dlgAjustes">
+  <div class="dlgCab"><div><h2>Ajustes</h2><span class="build" id="marcaBuild2"></span></div><button class="cerrar" id="bCerrarAjustes" type="button">Cerrar</button></div>
+  <div class="dlgCuerpo" id="cuerpoAjustes"></div>
+</dialog>
+
+<script>
+'use strict';
+const BUILD = 'build-20261128-09';
+const URL_TF = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js';
+const URL_COCO = 'https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js';
+
+// Clases que nos interesan. h = altura real aproximada (m), an/la = ancho y largo para la vista 3D
+const CLASES = {
+  car:{es:'Coche', h:1.5, an:1.8, la:4.3, al:1.5, veh:true, col:'#F5A524'},
+  truck:{es:'Camión', h:3.3, an:2.5, la:9, al:3.3, veh:true, col:'#4CC2FF'},
+  bus:{es:'Autobús', h:3.1, an:2.5, la:11, al:3.1, veh:true, col:'#4CC2FF'},
+  motorcycle:{es:'Moto', h:1.4, an:0.8, la:2.1, al:1.4, veh:true, col:'#F5A524'},
+  bicycle:{es:'Bici', h:1.6, an:0.6, la:1.8, al:1.6, veh:true, col:'#F5A524'},
+  person:{es:'Persona', h:1.7, an:0.6, la:0.6, al:1.7, per:true, col:'#FF5A4E'},
+  dog:{es:'Perro', h:0.6, an:0.4, la:0.9, al:0.6, ani:true, col:'#FF5A4E'},
+  horse:{es:'Caballo', h:1.6, an:0.6, la:2.2, al:1.6, ani:true, col:'#FF5A4E'},
+  cow:{es:'Vaca', h:1.4, an:0.8, la:2.2, al:1.4, ani:true, col:'#FF5A4E'},
+  sheep:{es:'Oveja', h:0.8, an:0.5, la:1.1, al:0.8, ani:true, col:'#FF5A4E'},
+  'traffic light':{es:'Semáforo', h:null, col:'#5BD48A'},
+  'stop sign':{es:'STOP', h:0.75, col:'#FF5A4E'}
+};
+
+const DEF = {
+  modelo:'lite_mobilenet_v2', fps:8, umbral:50, fov:70, horizonte:45, centro:0,
+  avCerca:true, distSeg:10, avCarril:true, sensCarril:28, velMinCarril:55,
+  avPersona:true, avArranque:true, entorno:'auto', tema:'auto', vehiculo:'turismo', avExceso:true, tolerancia:5, avRadar:true,
+  mapaActivo:true, iaActiva:true, alto:4.0, ancho:2.55, largo:12, peso:26, eje:11.5, margenAlto:10, avLimitaciones:true, avAdelantar:true, geminiKey:'', iaIntervalo:4, iaModelo:'lite', vozSenales:true, avContinua:true, pitido:true, voz:true, verAnalisis:false, velSim:90
+};
+let cfg = {...DEF};
+try { cfg = {...DEF, ...JSON.parse(localStorage.getItem('visionruta_cfg') || '{}')}; } catch(e) {}
+function guardarCfg(){ try { localStorage.setItem('visionruta_cfg', JSON.stringify(cfg)); } catch(e) {} }
+
+const $ = s => document.querySelector(s);
+const video = $('#video'), capa = $('#capa'), ctx = capa.getContext('2d');
+const l3d = $('#lienzo3d'), c3d = l3d.getContext('2d');
+const lc = document.createElement('canvas'); const lx = lc.getContext('2d', {willReadFrequently:true});
+$('#marcaBuild').textContent = BUILD; $('#marcaBuild2').textContent = BUILD;
+
+let modelo = null, cargandoModelo = null, corriendo = false, modoVideo = false, flujo = null;
+let pistas = [], sigId = 0, ocupado = false, tDet = 0, tCarril = 0, fpsReal = 0, nDet = 0, tFps = 0;
+let carril = {L:null, R:null, off:null, salida:0, pisando:false, ultLado:0, tipoL:null, tipoR:null, cobL:null, cobR:null, LW:320, LH:180, yIni:0, pts:[]};
+let gps = {v:null, t:0, ult:null}, idGps = null, audio = null, wake = null, grabador = null, trozos = [];
+let ultimoAviso = {}, tAvisoFin = 0, paradoDesde = null;
+
+/* ---------- carga del detector ---------- */
+function cargarScript(url){
+  return new Promise((ok, mal) => {
+    const s = document.createElement('script'); s.src = url; s.crossOrigin = 'anonymous';
+    s.onload = ok; s.onerror = () => mal(new Error('No se pudo descargar ' + url));
+    document.head.appendChild(s);
+  });
+}
+function cargarDetector(){
+  if (cargandoModelo) return cargandoModelo;
+  cargandoModelo = (async () => {
+    estadoCarga('Cargando el detector… la primera vez tarda un poco.');
+    if (!window.tf) await cargarScript(URL_TF);
+    if (!window.cocoSsd) await cargarScript(URL_COCO);
+    try { await tf.setBackend('webgl'); } catch(e) { await tf.setBackend('cpu'); }
+    await tf.ready();
+    modelo = await cocoSsd.load({base: cfg.modelo});
+    estadoCarga('Detector listo (' + (tf.getBackend ? tf.getBackend() : '?') + ').');
+    return modelo;
+  })().catch(e => {
+    cargandoModelo = null;
+    estadoCarga('No se pudo cargar el detector. Comprueba que tienes internet la primera vez y vuelve a intentarlo. (' + e.message + ')', true);
+    throw e;
+  });
+  return cargandoModelo;
+}
+function estadoCarga(t, error){ const e = $('#estadoCarga'); e.textContent = t; e.classList.toggle('error', !!error); }
+
+/* ---------- arranque ---------- */
+function prepararAudio(){
+  try { if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch(e) {}
+}
+async function pedirPantallaEncendida(){
+  try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch(e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && corriendo) pedirPantallaEncendida(); });
+
+$('#bCamara').onclick = async () => {
+  prepararAudio();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { estadoCarga('Este navegador no deja usar la cámara.', true); return; }
+  try {
+    estadoCarga('Abriendo la cámara…');
+    flujo = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:1280}, height:{ideal:720}}});
+  } catch(e) {
+    estadoCarga(e.name === 'NotAllowedError' ? 'No hay permiso para la cámara. Actívalo en los ajustes del navegador.' : 'No se pudo abrir la cámara: ' + e.message, true);
+    return;
+  }
+  modoVideo = false;
+  video.srcObject = flujo; video.removeAttribute('src');
+  await video.play().catch(() => {});
+  iniciarGps();
+  empezar();
+};
+$('#bVideo').onclick = () => { prepararAudio(); $('#archivoVideo').click(); };
+$('#archivoVideo').onchange = async ev => {
+  const f = ev.target.files[0]; if (!f) return;
+  modoVideo = true;
+  if (flujo) { flujo.getTracks().forEach(t => t.stop()); flujo = null; }
+  video.srcObject = null; video.src = URL.createObjectURL(f); video.loop = true;
+  await video.play().catch(() => {});
+  empezar();
+};
+function empezar(){
+  $('#inicio').style.display = 'none';
+  corriendo = true; pistas = []; carril.L = carril.R = null;
+  pedirPantallaEncendida();
+  nubeSync();
+  cargarDetector().catch(() => { $('#estado').textContent = 'Sin detector · solo carriles'; });
+  requestAnimationFrame(bucle);
+}
+$('#bParar').onclick = () => {
+  corriendo = false;
+  if (grabador && grabador.state === 'recording') grabador.stop();
+  if (flujo) { flujo.getTracks().forEach(t => t.stop()); flujo = null; }
+  video.pause(); video.srcObject = null; video.removeAttribute('src'); video.load();
+  if (idGps != null) { navigator.geolocation.clearWatch(idGps); idGps = null; }
+  try { if (wake) { wake.release(); wake = null; } } catch(e) {}
+  $('#archivoVideo').value = '';
+  $('#inicio').style.display = 'flex';
+};
+$('#bCompleta').onclick = async () => {
+  try {
+    if (!document.fullscreenElement) { await document.documentElement.requestFullscreen(); try { await screen.orientation.lock('landscape'); } catch(e) {} }
+    else await document.exitFullscreen();
+  } catch(e) {}
+};
+
+/* ---------- GPS ---------- */
+function iniciarGps(){
+  if (!('geolocation' in navigator) || idGps != null) return;
+  idGps = navigator.geolocation.watchPosition(p => {
+    const ahora = Date.now(); let v = p.coords.speed;
+    if ((v == null || isNaN(v)) && gps.ult) {
+      const dt = (p.timestamp - gps.ult.t) / 1000;
+      if (dt > 0.5) v = distGeo(gps.ult.lat, gps.ult.lon, p.coords.latitude, p.coords.longitude) / dt;
+    }
+    if (p.coords.heading != null && !isNaN(p.coords.heading) && (v || 0) > 1.5) gps.rumbo = p.coords.heading;
+    else if (gps.ult) { const dm = distGeo(gps.ult.lat, gps.ult.lon, p.coords.latitude, p.coords.longitude); if (dm > 8) gps.rumbo = rumboGeo(gps.ult.lat, gps.ult.lon, p.coords.latitude, p.coords.longitude); }
+    gps.ult = {lat:p.coords.latitude, lon:p.coords.longitude, t:p.timestamp};
+    gps.pos = {lat:p.coords.latitude, lon:p.coords.longitude};
+    if (v != null && !isNaN(v)) { gps.v = v * 3.6; gps.t = ahora; }
+    posicionMapa(gps.pos);
+  }, () => {}, {enableHighAccuracy:true, maximumAge:1000, timeout:10000});
+}
+function distGeo(a1, o1, a2, o2){
+  const R = 6371000, r = Math.PI / 180, da = (a2 - a1) * r, dob = (o2 - o1) * r;
+  const x = Math.sin(da/2)**2 + Math.cos(a1*r) * Math.cos(a2*r) * Math.sin(dob/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(x));
+}
+function rumboGeo(a1, o1, a2, o2){
+  const r = Math.PI / 180, y = Math.sin((o2 - o1) * r) * Math.cos(a2 * r);
+  const x = Math.cos(a1 * r) * Math.sin(a2 * r) - Math.sin(a1 * r) * Math.cos(a2 * r) * Math.cos((o2 - o1) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
+}
+const difAng = (a, b) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
+function velocidad(){ if (modoVideo) return cfg.velSim; return (Date.now() - gps.t < 5000) ? gps.v : null; }
+
+/* ---------- mapa: tipo de vía, límites y radares (OpenStreetMap) ---------- */
+const mapa = {via:null, radares:new Map(), posPet:null, tPet:0, pidiendo:false, estado:'', radar:null, avisados:{}};
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+const NOMBRE_TIPO = {autovia:'Autopista / autovía', convencional:'Carretera convencional', urbana:'Vía urbana', plataforma:'Calle de plataforma única', enlace:'Enlace / ramal'};
+function limiteGenerico(tipo, porSentido){
+  // Límites genéricos del Reglamento General de Circulación (art. 48 y 50), si no hay señal que diga otra cosa
+  const v = cfg.vehiculo;
+  if (tipo === 'autovia') return {turismo:120, furgoneta:100, camion:90, remolque:80}[v];
+  if (tipo === 'convencional') return {turismo:90, furgoneta:90, camion:80, remolque:80}[v];
+  if (tipo === 'plataforma') return 20;
+  if (tipo === 'urbana') return porSentido >= 2 ? 50 : 30;
+  return null;
+}
+function leerVelocidad(t){
+  if (!t) return null;
+  const n = parseInt(t, 10); if (!isNaN(n)) return /mph/.test(t) ? Math.round(n * 1.609) : n;
+  if (/urban/.test(t)) return 'urbana'; if (/motorway/.test(t)) return 'autovia'; if (/rural|trunk/.test(t)) return 'convencional';
+  return null;
+}
+function interpretarVia(w){
+  const t = w.tags || {}, h = t.highway || '';
+  let tipo;
+  if (h === 'motorway') tipo = 'autovia';
+  else if (/_link$/.test(h)) tipo = 'enlace';
+  else if (h === 'living_street') tipo = 'plataforma';
+  else if (h === 'residential' || h === 'service' || h === 'pedestrian') tipo = 'urbana';
+  else if (h === 'trunk' && (t.oneway === 'yes' || t.dual_carriageway === 'yes') && +t.lanes >= 2) tipo = 'autovia';
+  else tipo = 'convencional';
+  const oneway = t.oneway === 'yes' || h === 'motorway' || /motorway_link/.test(h);
+  const lanes = parseInt(t.lanes, 10);
+  let porSentido = parseInt(t['lanes:forward'], 10);
+  if (isNaN(porSentido)) porSentido = isNaN(lanes) ? null : (oneway ? lanes : Math.max(1, Math.round(lanes / 2)));
+  const clave = cfg.vehiculo === 'camion' ? 'maxspeed:hgv' : (cfg.vehiculo === 'remolque' ? 'maxspeed:trailer' : null);
+  let max = leerVelocidad((clave && t[clave]) || t.maxspeed || t['maxspeed:forward']);
+  if (typeof max === 'string') { tipo = max === 'urbana' && tipo !== 'plataforma' ? 'urbana' : tipo; max = null; }
+  if (max != null && clave && !t[clave]) max = Math.min(max, limiteGenerico(tipo, porSentido) || max);
+  const nombre = [t.ref, t.name].filter(Boolean).join(' · ') || NOMBRE_TIPO[tipo];
+  return {id:w.id, tipo, nombre, oneway, carriles:isNaN(lanes) ? null : lanes, porSentido, max, gen:limiteGenerico(tipo, porSentido || 1)};
+}
+function distSegmento(p, a, b){
+  const lat0 = p.lat * Math.PI / 180, kx = Math.cos(lat0) * 111320, ky = 110540;
+  const ax = (a.lon - p.lon) * kx, ay = (a.lat - p.lat) * ky, bx = (b.lon - p.lon) * kx, by = (b.lat - p.lat) * ky;
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+  const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+  return {d:Math.hypot(ax + t * dx, ay + t * dy), rumbo:(Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360};
+}
+function posicionMapa(pos){
+  if (!cfg.mapaActivo) return;
+  const ahora = Date.now();
+  if (!mapa.pidiendo && (!mapa.posPet || distGeo(pos.lat, pos.lon, mapa.posPet.lat, mapa.posPet.lon) > 120 || (ahora - mapa.tPet > 25000 && distGeo(pos.lat, pos.lon, mapa.posPet.lat, mapa.posPet.lon) > 25))) pedirMapa(pos);
+  else if (mapa.ways) elegirVia(pos);
+  radarDelante(pos);
+  limitacionesDelante(pos);
+}
+async function pedirMapa(pos){
+  mapa.pidiendo = true; mapa.posPet = pos; mapa.tPet = Date.now();
+  const q = '[out:json][timeout:12];(way(around:40,' + pos.lat + ',' + pos.lon + ')[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"];node(around:4000,' + pos.lat + ',' + pos.lon + ')[highway=speed_camera];' +
+    (cfg.vehiculo !== 'turismo' ? 'way(around:2500,' + pos.lat + ',' + pos.lon + ')[highway][~"^(maxheight|maxweight|maxwidth|maxlength|maxaxleload|maxheight:physical)$"~"."];way(around:1500,' + pos.lat + ',' + pos.lon + ')[highway][hgv~"^(no|destination|delivery)$"];node(around:2500,' + pos.lat + ',' + pos.lon + ')[~"^(maxheight|maxweight|maxwidth)$"~"."];' : '') +
+    ');out tags geom;' +
+    'is_in(' + pos.lat + ',' + pos.lon + ')->.aa;(way(pivot.aa)[landuse~"^(residential|commercial|retail|industrial)$"];rel(pivot.aa)[landuse~"^(residential|commercial|retail|industrial)$"];);out tags;' +
+    'node(around:6000,' + pos.lat + ',' + pos.lon + ')[place~"^(city|town|village|hamlet|suburb)$"];out;' +
+    '(way(around:250,' + pos.lat + ',' + pos.lon + ')[landuse~"^(orchard|forest|farmland|meadow|vineyard|grass)$"];way(around:250,' + pos.lat + ',' + pos.lon + ')[natural~"^(wood|scrub)$"];);out tags;';
+  for (const url of OVERPASS) {
+    try {
+      const r = await fetch(url, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      mapa.ways = j.elements.filter(e => e.type === 'way' && e.geometry);
+      leerEntornoMapa(j.elements, pos);
+      mapa.restr = j.elements.filter(e => e.tags && (e.tags['maxheight'] || e.tags['maxheight:physical'] || e.tags.maxweight || e.tags.maxwidth || e.tags.maxlength || e.tags.maxaxleload || /^(no|destination|delivery)$/.test(e.tags.hgv || '')));
+      for (const n of j.elements.filter(e => e.type === 'node' && e.tags && e.tags.highway === 'speed_camera')) mapa.radares.set(n.id, {id:n.id, lat:n.lat, lon:n.lon, max:leerVelocidad(n.tags && n.tags.maxspeed), dir:n.tags && n.tags.direction});
+      mapa.estado = ''; elegirVia(gps.pos || pos); radarDelante(gps.pos || pos); limitacionesDelante(gps.pos || pos);
+      break;
+    } catch(e) { mapa.estado = 'Mapa sin conexión'; }
+  }
+  mapa.pidiendo = false;
+}
+function elegirVia(pos){
+  let mejor = null, mejorP = Infinity;
+  for (const w of mapa.ways || []) {
+    const g = w.geometry;
+    for (let i = 1; i < g.length; i++) {
+      const s = distSegmento(pos, g[i - 1], g[i]);
+      let pen = s.d;
+      if (gps.rumbo != null) { const da = difAng(gps.rumbo, s.rumbo); if (Math.min(da, 180 - da) > 35) pen += 30; }
+      if (w.tags && w.tags.highway === 'service') pen += 10;
+      if (pen < mejorP) { mejorP = pen; mejor = w; }
+    }
+  }
+  const nueva = mejor && mejorP < 45 ? interpretarVia(mejor) : null;
+  if (nueva && mapa.via && nueva.id !== mapa.via.id && ia.limite) ia.limite = null; // cambias de vía: la señal anterior deja de valer
+  mapa.via = nueva;
+}
+function radarDelante(pos){
+  mapa.radar = null;
+  if (gps.rumbo == null) return;
+  let mejor = null;
+  for (const r of mapa.radares.values()) {
+    const d = distGeo(pos.lat, pos.lon, r.lat, r.lon);
+    if (d > 1500 || d < 15) continue;
+    if (difAng(gps.rumbo, rumboGeo(pos.lat, pos.lon, r.lat, r.lon)) > 30) continue;
+    if (!mejor || d < mejor.d) mejor = {...r, d};
+  }
+  mapa.radar = mejor;
+  if (mejor && cfg.avRadar) {
+    const lim = mejor.max || (limiteActual() || {}).v;
+    const fase = mejor.d < 350 ? 2 : (mejor.d < 900 ? 1 : 0);
+    const k = mejor.id + ':' + fase;
+    if (fase && !mapa.avisados[k]) { mapa.avisados[k] = 1; avisar('radar' + fase, 'Radar a ' + Math.round(mejor.d / 50) * 50 + ' metros' + (lim ? ', límite ' + lim : ''), 'aviso', 0); }
+  }
+}
+function limiteActual(){
+  const ahora = performance.now();
+  if (ia.limite && ahora - ia.limite.t < 300000) return {v:ia.limite.v, fuente:'señal vista'};
+  if (mapa.via && mapa.via.max) return {v:mapa.via.max, fuente:'mapa'};
+  if (mapa.via && mapa.via.gen) return {v:mapa.via.gen, fuente:'genérico de la vía'};
+  return null;
+}
+
+function leerEntornoMapa(els, pos){
+  mapa.urbano = els.some(e => !e.geometry && e.type !== 'node' && e.tags && /^(residential|commercial|retail|industrial)$/.test(e.tags.landuse || ''));
+  let lugar = null;
+  for (const n of els) {
+    if (n.type !== 'node' || !n.tags || !n.tags.place) continue;
+    const d = distGeo(pos.lat, pos.lon, n.lat, n.lon), pob = parseInt(n.tags.population, 10);
+    let tipo = (n.tags.place === 'city' || n.tags.place === 'suburb' || (n.tags.place === 'town' && pob >= 40000)) ? 'ciudad' : 'pueblo';
+    if (!lugar || d < lugar.d) lugar = {d, tipo, nombre:n.tags.name || ''};
+  }
+  mapa.lugar = lugar;
+  const cuenta = {};
+  for (const e of els) {
+    if (e.geometry || !e.tags) continue;
+    const t = e.tags; let v = null;
+    if (t.landuse === 'orchard') v = /olive/.test((t.trees || '') + (t.produce || '') + (t.crop || '')) || !t.trees ? 'olivar' : 'frutales';
+    else if (t.landuse === 'vineyard') v = 'vina';
+    else if (t.landuse === 'forest' || t.natural === 'wood') v = 'bosque';
+    else if (t.natural === 'scrub') v = 'monte';
+    else if (t.landuse === 'farmland') v = 'cultivo';
+    else if (t.landuse === 'meadow' || t.landuse === 'grass') v = 'prado';
+    if (v) cuenta[v] = (cuenta[v] || 0) + 1;
+  }
+  const orden = Object.keys(cuenta).sort((a, b) => cuenta[b] - cuenta[a]);
+  if (orden.length) mapa.veg = orden[0];
+}
+
+/* ---------- día o noche ---------- */
+const tema = {dia:false, fuente:'', t:0};
+function alturaSol(lat, lon, fecha){
+  const r = Math.PI / 180, n = (fecha - 946728000000) / 86400000;
+  const L = (280.46 + 0.9856474 * n) % 360, g = ((357.528 + 0.9856003 * n) % 360) * r;
+  const lam = (L + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * r, eps = (23.439 - 0.0000004 * n) * r;
+  const dec = Math.asin(Math.sin(eps) * Math.sin(lam)), ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam));
+  const gmst = ((18.697374558 + 24.06570982441908 * n) % 24) * 15;
+  const H = (gmst + lon) * r - ra;
+  return Math.asin(Math.sin(lat * r) * Math.sin(dec) + Math.cos(lat * r) * Math.cos(dec) * Math.cos(H)) / r;
+}
+function actualizarTema(ahora, forzar){
+  if (!forzar && ahora - tema.t < 5000) return;
+  tema.t = ahora;
+  let dia, fuente;
+  if (cfg.tema === 'dia') { dia = true; fuente = 'manual'; }
+  else if (cfg.tema === 'noche') { dia = false; fuente = 'manual'; }
+  else if (gps.pos) { dia = alturaSol(gps.pos.lat, gps.pos.lon, Date.now()) > -4; fuente = 'sol'; }
+  else if (entorno.luz != null && corriendo) { dia = entorno.luz > 70; fuente = 'cámara'; }
+  else { const h = new Date().getHours(); dia = h >= 8 && h < 19; fuente = 'hora'; }
+  tema.fuente = fuente;
+  if (dia !== tema.dia || forzar) {
+    tema.dia = dia;
+    document.documentElement.classList.toggle('claro', dia);
+    const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = dia ? '#E9EDF2' : '#0B0E13';
+  }
+}
+
+/* ---------- puentes, túneles y limitaciones para tu vehículo ---------- */
+let misPuntos = [];
+try { misPuntos = JSON.parse(localStorage.getItem('visionruta_puntos') || '[]'); } catch(e) {}
+function guardarPuntos(){ try { localStorage.setItem('visionruta_puntos', JSON.stringify(misPuntos)); } catch(e) {} }
+function leerMetros(t){
+  if (t == null) return null; t = String(t).trim();
+  if (/^(none|default|no|below_default)$/i.test(t)) return null;
+  const pies = t.match(/(\d+)'\s*(\d+)?/); if (pies) return Math.round(((+pies[1]) * 0.3048 + (+(pies[2] || 0)) * 0.0254) * 100) / 100;
+  const n = parseFloat(t.replace(',', '.')); return isNaN(n) ? null : n;
+}
+function leerToneladas(t){
+  if (t == null) return null; t = String(t).trim();
+  const n = parseFloat(t.replace(',', '.')); if (isNaN(n)) return null;
+  return /kg/i.test(t) ? n / 1000 : (/lbs?/i.test(t) ? n * 0.000453592 : n);
+}
+const esPesado = () => cfg.vehiculo === 'camion' || cfg.vehiculo === 'remolque';
+// Compara una limitación con tu vehículo. Devuelve los problemas
+function problemas(l){
+  const out = [], mg = cfg.margenAlto / 100;
+  if (l.altura != null && cfg.alto > l.altura - mg) out.push('altura ' + fmtM(l.altura) + ' (tú ' + fmtM(cfg.alto) + ')');
+  if (l.anchura != null && cfg.ancho > l.anchura) out.push('anchura ' + fmtM(l.anchura) + ' (tú ' + fmtM(cfg.ancho) + ')');
+  if (l.largo != null && cfg.largo > l.largo) out.push('longitud ' + fmtM(l.largo) + ' (tú ' + fmtM(cfg.largo) + ')');
+  if (l.peso != null && cfg.peso > l.peso) out.push('peso ' + fmtT(l.peso) + ' (tú ' + fmtT(cfg.peso) + ')');
+  if (l.eje != null && cfg.eje > l.eje) out.push('peso por eje ' + fmtT(l.eje) + ' (tú ' + fmtT(cfg.eje) + ')');
+  if (l.sinCamiones && esPesado()) out.push('prohibido camiones');
+  return out;
+}
+const fmtM = v => (Math.round(v * 100) / 100).toString().replace('.', ',') + ' m';
+const fmtT = v => (Math.round(v * 10) / 10).toString().replace('.', ',') + ' t';
+function describir(l){
+  const d = [];
+  if (l.altura != null) d.push('altura ' + fmtM(l.altura));
+  if (l.anchura != null) d.push('anchura ' + fmtM(l.anchura));
+  if (l.largo != null) d.push('longitud ' + fmtM(l.largo));
+  if (l.peso != null) d.push('peso ' + fmtT(l.peso));
+  if (l.eje != null) d.push('por eje ' + fmtT(l.eje));
+  if (l.sinCamiones) d.push('prohibido camiones');
+  return d.join(', ');
+}
+function limitacionesDelante(pos){
+  mapa.limitacion = null;
+  if (cfg.vehiculo === 'turismo' || gps.rumbo == null) return;
+  const cands = [];
+  for (const e of mapa.restr || []) {
+    const t = e.tags;
+    const l = {altura:leerMetros(t['maxheight:physical'] || t.maxheight), anchura:leerMetros(t.maxwidth), largo:leerMetros(t.maxlength), peso:leerToneladas(t.maxweight), eje:leerToneladas(t.maxaxleload),
+      sinCamiones:/^(no|destination|delivery)$/.test(t.hgv || ''), nombre:t.tunnel ? 'Túnel' : (t.bridge || t.covered ? 'Paso' : (t['maxheight'] ? 'Paso bajo puente' : 'Limitación')), fuente:'mapa'};
+    if (l.altura == null && l.anchura == null && l.largo == null && l.peso == null && l.eje == null && !l.sinCamiones) continue;
+    let mejor = null;
+    if (e.type === 'node') mejor = {d:distGeo(pos.lat, pos.lon, e.lat, e.lon), rumbo:rumboGeo(pos.lat, pos.lon, e.lat, e.lon), alineado:true};
+    else {
+      const g = e.geometry;
+      for (let i = 1; i < g.length; i++) {
+        const s = distSegmento(pos, g[i - 1], g[i]), da = difAng(gps.rumbo, s.rumbo);
+        const alineado = Math.min(da, 180 - da) < 35;
+        const pm = {lat:(g[i - 1].lat + g[i].lat) / 2, lon:(g[i - 1].lon + g[i].lon) / 2};
+        const d = Math.max(s.d, distGeo(pos.lat, pos.lon, pm.lat, pm.lon) * 0.98);
+        if (alineado && (!mejor || d < mejor.d)) mejor = {d, rumbo:rumboGeo(pos.lat, pos.lon, pm.lat, pm.lon), alineado};
+      }
+    }
+    if (!mejor) continue;
+    const enCamino = mejor.d < 40 || difAng(gps.rumbo, mejor.rumbo) < 30;
+    if (enCamino && mejor.d < 2500) cands.push({...l, d:mejor.d});
+  }
+  for (const m of misPuntos) {
+    if (m.borrado) continue;
+    const d = distGeo(pos.lat, pos.lon, m.lat, m.lon);
+    if (d > 2500) continue;
+    if (difAng(gps.rumbo, rumboGeo(pos.lat, pos.lon, m.lat, m.lon)) > 30 && d > 40) continue;
+    if (m.rumbo != null && difAng(gps.rumbo, m.rumbo) > 60) continue;
+    cands.push({...m, nombre:m.nota || 'Punto guardado', fuente:m.fuente === 'IA' ? 'leído por la IA' : 'mis puntos', d});
+  }
+  for (const c of cands) c.mal = problemas(c);
+  cands.sort((a, b) => (b.mal.length ? 1 : 0) - (a.mal.length ? 1 : 0) || a.d - b.d);
+  const l = cands[0]; if (!l) return;
+  mapa.limitacion = l;
+  if (!cfg.avLimitaciones) return;
+  const fase = l.d < 400 ? 2 : (l.d < 1500 ? 1 : 0);
+  const k = Math.round(l.d / 300) + describir(l) + ':' + fase;
+  if (!fase || mapa.avisados['lim' + describir(l) + fase]) return;
+  mapa.avisados['lim' + describir(l) + fase] = 1;
+  if (l.mal.length) avisar('lim' + fase, '¡No pasas! ' + l.nombre + ' a ' + Math.round(l.d / 50) * 50 + ' metros: ' + l.mal.join(', '), 'peligro', 0);
+  else avisar('lim' + fase, l.nombre + ' a ' + Math.round(l.d / 50) * 50 + ' metros, ' + describir(l) + '. Pasas', 'info', 0);
+}
+function nuevoPunto(datos){
+  const pos = gps.pos; if (!pos) return false;
+  // si ya hay uno muy cerca con lo mismo, se actualiza en vez de duplicar
+  const ya = new Date().toISOString();
+  const igual = misPuntos.find(m => !m.borrado && distGeo(pos.lat, pos.lon, m.lat, m.lon) < 120 && describir(m) === describir(datos));
+  if (igual) { igual.fecha = ya; igual.actualizado = ya; igual.veces = (igual.veces || 1) + 1; guardarPuntos(); nubeProgramar(); return true; }
+  misPuntos.push({id:Date.now() + '' + Math.round(Math.random() * 1e4), lat:pos.lat, lon:pos.lon, rumbo:gps.rumbo, fecha:ya, actualizado:ya, ...datos});
+  guardarPuntos(); nubeProgramar(); return true;
+}
+
+/* ---------- sincronización con Supabase (mismo proyecto que TimerPro, Parte Diario y DeCA) ---------- */
+const SB_TABLA = 'visionruta_puntos', CAMPOS_VEH = ['vehiculo', 'alto', 'ancho', 'largo', 'peso', 'eje'];
+const sbLee = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch(e) { return d; } };
+const sbPon = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} };
+const nube = {estado:'', ocupado:false, timer:null, ult:sbLee('visionruta_sb_ult', null)};
+const sbConf = () => sbLee('visionruta_sb_conf', null), sbSesion = () => sbLee('visionruta_sb_sesion', null);
+const nubeConectada = () => !!(sbConf() && sbSesion());
+function sbGuardaSesion(j){ sbPon('visionruta_sb_sesion', {access:j.access_token, refresh:j.refresh_token, exp:Date.now() + (j.expires_in || 3600) * 1000}); }
+let sbRefrescando = null;
+async function sbToken(){
+  const s = sbSesion(), c = sbConf();
+  if (!s) throw new Error('Vuelve a entrar con la contraseña.');
+  if (Date.now() < s.exp - 60000) return s.access;
+  if (sbRefrescando) return sbRefrescando;
+  sbRefrescando = (async () => {
+    try {
+      const r = await fetch(c.url + '/auth/v1/token?grant_type=refresh_token', {method:'POST', headers:{apikey:c.key, 'Content-Type':'application/json'}, body:JSON.stringify({refresh_token:s.refresh})});
+      if (r.status === 400 || r.status === 401) { localStorage.removeItem('visionruta_sb_sesion'); throw new Error('La sesión ha caducado. Vuelve a entrar con la contraseña.'); }
+      if (!r.ok) throw new Error('Supabase no responde (error ' + r.status + ').');
+      sbGuardaSesion(await r.json()); return sbSesion().access;
+    } finally { sbRefrescando = null; }
+  })();
+  return sbRefrescando;
+}
+async function sbApi(ruta, op){
+  op = op || {};
+  const c = sbConf(), h = Object.assign({apikey:c.key, Authorization:'Bearer ' + (await sbToken())}, op.headers || {});
+  const r = await fetch(c.url + '/rest/v1/' + ruta, Object.assign({}, op, {headers:h}));
+  if (r.ok) return r;
+  let t = ''; try { t = await r.text(); } catch(e) {}
+  if (r.status === 404 || /42P01|does not exist/.test(t)) throw new Error('Falta crear la tabla de VisiónRuta en Supabase. Ejecuta el código SQL de preparación.');
+  if (r.status === 401 || r.status === 403) throw new Error('Supabase no permite el acceso. Revisa el código SQL de preparación.');
+  throw new Error('Supabase no responde (error ' + r.status + ').');
+}
+function nubeProgramar(){
+  if (!nubeConectada()) return;
+  clearTimeout(nube.timer); nube.timer = setTimeout(() => nubeSync(), 3000);
+}
+async function nubeSync(){
+  if (!nubeConectada() || nube.ocupado) return;
+  if (navigator.onLine === false) { nube.estado = 'Sin conexión: se subirá luego'; return; }
+  nube.ocupado = true; nube.estado = 'Sincronizando…'; pintarNube();
+  try {
+    // 1) traer lo que hay en Supabase
+    let filas = [], off = 0;
+    while (true) {
+      const t = await (await sbApi(SB_TABLA + '?select=id,datos,borrado,actualizado&order=id.asc&limit=500&offset=' + off)).json();
+      filas = filas.concat(t); if (t.length < 500) break; off += 500;
+    }
+    const remotos = new Map(filas.map(f => [f.id, f]));
+    const subir = [];
+    // 2) puntos: gana el cambio más reciente
+    for (const f of filas) {
+      if (f.id === 'cfg:vehiculo') continue;
+      const loc = misPuntos.find(m => m.id === f.id);
+      const rem = {...f.datos, id:f.id, borrado:!!f.borrado, actualizado:f.actualizado};
+      if (!loc) misPuntos.push(rem);
+      else if (new Date(f.actualizado) > new Date(loc.actualizado || 0)) Object.assign(loc, rem);
+    }
+    for (const m of misPuntos) {
+      const f = remotos.get(m.id);
+      if (!m.actualizado) m.actualizado = m.fecha || new Date().toISOString();
+      if (!f || new Date(m.actualizado) > new Date(f.actualizado)) {
+        const datos = {...m}; delete datos.borrado; delete datos.actualizado;
+        subir.push({id:m.id, datos, borrado:!!m.borrado, actualizado:m.actualizado});
+      }
+    }
+    // 3) datos del vehículo
+    const fv = remotos.get('cfg:vehiculo');
+    if (fv && (!cfg._vehTs || new Date(fv.actualizado) > new Date(cfg._vehTs))) {
+      for (const k of CAMPOS_VEH) if (fv.datos[k] != null) cfg[k] = fv.datos[k];
+      cfg._vehTs = fv.actualizado; guardarCfg();
+    } else if (cfg._vehTs && (!fv || new Date(cfg._vehTs) > new Date(fv.actualizado))) {
+      const datos = {}; for (const k of CAMPOS_VEH) datos[k] = cfg[k];
+      subir.push({id:'cfg:vehiculo', datos, borrado:false, actualizado:cfg._vehTs});
+    }
+    guardarPuntos();
+    for (let i = 0; i < subir.length; i += 200) {
+      await sbApi(SB_TABLA + '?on_conflict=id', {method:'POST', headers:{'Content-Type':'application/json', Prefer:'resolution=merge-duplicates,return=minimal'}, body:JSON.stringify(subir.slice(i, i + 200))});
+    }
+    nube.ult = new Date().toISOString(); sbPon('visionruta_sb_ult', nube.ult);
+    nube.estado = 'Sincronizado: ' + misPuntos.filter(m => !m.borrado).length + ' puntos';
+  } catch(e) { nube.estado = e.message; }
+  nube.ocupado = false; pintarNube();
+}
+setInterval(() => nubeSync(), 5 * 60000);
+window.addEventListener('online', () => nubeSync());
+let pintarNube = () => {};
+function seccionNube(){
+  const caja = document.createElement('div');
+  const h = document.createElement('h3'); h.textContent = 'SINCRONIZAR CON SUPABASE'; caja.appendChild(h);
+  const cuerpo = document.createElement('div'); caja.appendChild(cuerpo);
+  const est = 'background:var(--panel2);color:var(--texto);border:1px solid var(--borde);border-radius:10px;min-height:44px;padding:0 10px;font-size:16px;width:100%';
+  pintarNube = () => {
+    if (!cuerpo.isConnected && cuerpo.childNodes.length) return;
+    cuerpo.textContent = '';
+    const p0 = document.createElement('p'); p0.style.cssText = 'color:var(--suave);font-size:13px;margin:0 0 8px;line-height:1.4'; cuerpo.appendChild(p0);
+    if (nubeConectada()) {
+      p0.textContent = 'Tus puentes y limitaciones, y las medidas del vehículo, se sincronizan solos entre este móvil y tus otros aparatos.';
+      const e = document.createElement('p'); e.setAttribute('role', 'status'); e.style.cssText = 'font-size:14px;font-weight:600;margin:4px 0;color:' + (/rror|Falta|caduc|permite|responde/.test(nube.estado) ? '#FFB4AE' : '#9BE7B7');
+      e.textContent = nube.estado || ('Conectado' + (nube.ult ? ' · última vez ' + new Date(nube.ult).toLocaleString('es-ES') : ''));
+      const b1 = document.createElement('button'); b1.type = 'button'; b1.className = 'grande prim'; b1.style.cssText = 'width:100%;margin-top:6px'; b1.textContent = 'Sincronizar ahora'; b1.onclick = () => nubeSync();
+      const b2 = document.createElement('button'); b2.type = 'button'; b2.className = 'grande secu'; b2.style.cssText = 'width:100%;margin-top:8px'; b2.textContent = 'Desconectar este móvil';
+      b2.onclick = () => { localStorage.removeItem('visionruta_sb_sesion'); nube.estado = ''; pintarNube(); };
+      cuerpo.append(e, b1, b2);
+      return;
+    }
+    p0.textContent = 'Usa el mismo proyecto de Supabase que TimerPro, Parte Diario y DeCA. Si ya los tienes conectados en este móvil, la dirección, la clave y el correo salen rellenos.';
+    const previo = sbConf() || sbLee('tp_sb_conf', null) || sbLee('pd_sb_conf', null) || sbLee('deca_conf', null) || {};
+    const campos = [['sbUrl', 'Dirección del proyecto', 'text', previo.url || ''], ['sbKey', 'Clave pública (anon)', 'text', previo.key || ''], ['sbEmail', 'Correo', 'email', previo.email || ''], ['sbPass', 'Contraseña', 'password', '']];
+    for (const [id, t, ty, v] of campos) {
+      const l = document.createElement('label'); l.style.cssText = 'display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--suave);margin-top:8px';
+      const i = document.createElement('input'); i.id = id; i.type = ty; i.value = v; i.autocomplete = ty === 'password' ? 'current-password' : 'off'; i.spellcheck = false; i.style.cssText = est;
+      l.append(t, i); cuerpo.appendChild(l);
+    }
+    const msg = document.createElement('p'); msg.setAttribute('role', 'status'); msg.style.cssText = 'color:#FFB4AE;font-size:14px;font-weight:600;min-height:18px;margin:8px 0';
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'grande prim'; b.style.cssText = 'width:100%'; b.textContent = 'Conectar y sincronizar';
+    b.onclick = async () => {
+      const v = id => (document.getElementById(id).value || '').trim();
+      const c = {url:v('sbUrl').replace(/\/+$/, ''), key:v('sbKey'), email:v('sbEmail').toLowerCase()}, pass = document.getElementById('sbPass').value;
+      if (!/^https:\/\/[^\/]+$/.test(c.url) || !c.key || !c.email || !pass) { msg.textContent = 'Faltan datos: dirección, clave, correo o contraseña.'; return; }
+      b.disabled = true; msg.style.color = 'var(--suave)'; msg.textContent = 'Conectando…';
+      try {
+        const r = await fetch(c.url + '/auth/v1/token?grant_type=password', {method:'POST', headers:{apikey:c.key, 'Content-Type':'application/json'}, body:JSON.stringify({email:c.email, password:pass})});
+        if (r.status === 400 || r.status === 401) throw new Error('El correo o la contraseña no son correctos.');
+        if (!r.ok) throw new Error('Supabase ha rechazado la entrada (error ' + r.status + ').');
+        sbPon('visionruta_sb_conf', c); sbGuardaSesion(await r.json());
+        await nubeSync();
+      } catch(e) { msg.style.color = '#FFB4AE'; msg.textContent = e.message; b.disabled = false; return; }
+      pintarNube();
+    };
+    cuerpo.append(msg, b);
+  };
+  pintarNube();
+  return caja;
+}
+
+/* ---------- IA (Gemini): señales, obras, carriles ---------- */
+const ia = {modelo:null, ocupado:false, tUlt:0, tOk:0, estado:'', senales:[], obras:null, carriles:null, limite:null, pausa:0, dichas:{}};
+const iaLienzo = document.createElement('canvas'), iaCtx = iaLienzo.getContext('2d');
+const NOMBRE_VEH = {turismo:'turismo', furgoneta:'furgoneta (derivado de turismo)', camion:'camión de más de 3.500 kg', remolque:'vehículo con remolque'};
+function promptIA(){
+  return 'Eres el copiloto de un conductor en España que lleva un ' + NOMBRE_VEH[cfg.vehiculo] + '. Te paso una foto de la cámara del parabrisas. ' +
+  'Identifica TODAS las señales de tráfico visibles e interprétalas para el conductor: señales verticales (código del catálogo español si lo sabes, como R-301), paneles luminosos, señales de obras amarillas (TP/TR), conos y balizas, semáforos y marcas viales pintadas (flechas, ceda, stop, pasos de peatones, cebreados, línea continua o discontinua). ' +
+  'Fíjate también en obras: carriles cortados, desvíos y carriles habilitados para circular en sentido contrario. ' +
+  'Responde SOLO con JSON con esta forma: {"senales":[{"codigo":"R-301","texto":"Velocidad máxima 80","valor":80,"tipo":"prohibicion|obligacion|peligro|indicacion|obras|semaforo|marca_vial|panel","significado":"qué debe hacer el conductor, muy corto","aplica_a_mi":true}],' +
+  '"limite_velocidad":null,"obras":{"hay":false,"descripcion":"","carriles_cortados":"ninguno|izquierdo|derecho|central|varios","carril_habilitado_sentido_contrario":false},' +
+  '"limitaciones":{"altura_maxima":null,"anchura_maxima":null,"longitud_maxima":null,"peso_maximo":null,"peso_por_eje":null,"prohibido_camiones":false,"es_puente_o_tunel":false},' +
+  '"carriles":{"total_en_mi_sentido":null,"mi_carril":null,"linea_izquierda":"continua|discontinua|ninguna|desconocida","linea_derecha":"continua|discontinua|ninguna|desconocida"},"peligros":[],"tipo_via":"autovia|convencional|urbana|desconocido"}. ' +
+  'En limitaciones pon los valores en metros y toneladas de las señales de altura (R-205), anchura (R-204), longitud (R-203), masa (R-201), masa por eje (R-202) o prohibido camiones (R-106) que veas, o la altura pintada en un puente o gálibo. ' +
+  'mi_carril cuenta desde la izquierda empezando en 1. limite_velocidad solo si ves una señal de límite que se aplica a mi vehículo. Si algo no se ve claro, no lo pongas. No inventes.';
+}
+async function elegirModeloIA(){
+  if (ia.modelo) return ia.modelo;
+  const clave = 'visionruta_gemini_' + cfg.iaModelo;
+  try { const g = localStorage.getItem(clave); if (g) return ia.modelo = g; } catch(e) {}
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(cfg.geminiKey));
+  if (!r.ok) throw Object.assign(new Error('clave'), {status:r.status});
+  const j = await r.json();
+  const vale = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/.test(m.name) && /flash/.test(m.name) && !/(image|tts|audio|live|embedding|exp|thinking)/.test(m.name));
+  const ver = m => parseFloat((m.name.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
+  const lite = m => /lite/.test(m.name) ? 1 : 0, prev = m => /preview/.test(m.name) ? 1 : 0;
+  vale.sort((a, b) => (cfg.iaModelo === 'lite' ? lite(b) - lite(a) : lite(a) - lite(b)) || prev(a) - prev(b) || ver(b) - ver(a));
+  if (!vale.length) throw new Error('sin modelo');
+  ia.modelo = vale[0].name.replace(/^models\//, '');
+  try { localStorage.setItem(clave, ia.modelo); } catch(e) {}
+  return ia.modelo;
+}
+async function analizarIA(){
+  ia.ocupado = true; ia.tUlt = performance.now();
+  try {
+    const modeloIA = await elegirModeloIA();
+    const W = 768, H = Math.round(W * video.videoHeight / video.videoWidth);
+    iaLienzo.width = W; iaLienzo.height = H; iaCtx.drawImage(video, 0, 0, W, H);
+    const b64 = iaLienzo.toDataURL('image/jpeg', 0.7).split(',')[1];
+    const cuerpo = c => JSON.stringify({contents:[{parts:[{text:promptIA()}, {inline_data:{mime_type:'image/jpeg', data:b64}}]}],
+      generationConfig:Object.assign({temperature:0.1, responseMimeType:'application/json', maxOutputTokens:900}, c ? {thinkingConfig:{thinkingBudget:0}} : {})});
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modeloIA + ':generateContent?key=' + encodeURIComponent(cfg.geminiKey);
+    let r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:cuerpo(true)});
+    if (r.status === 400) r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:cuerpo(false)});
+    if (r.status === 404) { ia.modelo = null; try { localStorage.removeItem('visionruta_gemini_' + cfg.iaModelo); } catch(e) {} }
+    if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), {status:r.status});
+    const j = await r.json();
+    const txt = (((j.candidates || [])[0] || {}).content || {parts:[]}).parts.map(p => p.text || '').join('');
+    procesarIA(JSON.parse(txt.replace(/^```json|```$/g, '').trim()));
+    ia.tOk = performance.now(); ia.estado = 'IA';
+  } catch(e) {
+    const st = e.status;
+    if (st === 400 || st === 401 || st === 403 || e.message === 'clave') { ia.estado = 'IA: revisa la clave'; ia.pausa = performance.now() + 60000; }
+    else if (st === 429) { ia.estado = 'IA: límite de uso, esperando'; ia.pausa = performance.now() + 30000; }
+    else if (st >= 500) { ia.estado = 'IA: Google saturado'; ia.pausa = performance.now() + 8000; }
+    else if (e instanceof SyntaxError) { ia.estado = 'IA'; }
+    else { ia.estado = 'IA: sin conexión'; ia.pausa = performance.now() + 10000; }
+  }
+  ia.ocupado = false;
+}
+const COLOR_SENAL = {prohibicion:'#FF5A4E', obligacion:'#4CC2FF', peligro:'#F5A524', obras:'#F5A524', indicacion:'#5BD48A', semaforo:'#5BD48A', marca_vial:'#F2F4F7', panel:'#F5A524'};
+function procesarIA(r){
+  const ahora = performance.now();
+  for (const s of r.senales || []) {
+    if (!s || !s.texto) continue;
+    const k = (s.codigo || '') + '|' + s.texto;
+    const nueva = !ia.dichas[k] || ahora - ia.dichas[k] > 90000;
+    ia.senales = ia.senales.filter(x => x.k !== k);
+    ia.senales.unshift({k, texto:s.texto, significado:s.significado || '', tipo:s.tipo, t:ahora});
+    if (nueva) {
+      ia.dichas[k] = ahora;
+      const importante = s.aplica_a_mi !== false && !['indicacion', 'marca_vial', 'semaforo'].includes(s.tipo);
+      if (importante && cfg.vozSenales) hablar(s.texto + (s.significado && s.significado.toLowerCase() !== s.texto.toLowerCase() ? '. ' + s.significado : ''), false);
+    }
+  }
+  ia.senales = ia.senales.slice(0, 6);
+  if (typeof r.limite_velocidad === 'number' && r.limite_velocidad >= 10 && r.limite_velocidad <= 130) ia.limite = {v:r.limite_velocidad, t:ahora};
+  const o = r.obras || {};
+  if (o.hay) {
+    const nuevaObra = !ia.obras || ahora - ia.obras.t > 60000;
+    ia.obras = {t:ahora, desc:o.descripcion || 'Obras', cortados:o.carriles_cortados || '', contrario:!!o.carril_habilitado_sentido_contrario};
+    if (nuevaObra) avisar('obras', 'Obras: ' + (o.descripcion || 'precaución') + (o.carril_habilitado_sentido_contrario ? '. Carril habilitado en sentido contrario' : ''), 'aviso', 30000);
+  }
+  const c = r.carriles || {};
+  if (c.total_en_mi_sentido || c.mi_carril) ia.carriles = {t:ahora, total:c.total_en_mi_sentido || null, mi:c.mi_carril || null, izq:c.linea_izquierda, der:c.linea_derecha};
+  const li = r.limitaciones || {};
+  const lim = {altura:num(li.altura_maxima), anchura:num(li.anchura_maxima), largo:num(li.longitud_maxima), peso:num(li.peso_maximo), eje:num(li.peso_por_eje), sinCamiones:!!li.prohibido_camiones};
+  if (lim.altura != null || lim.anchura != null || lim.largo != null || lim.peso != null || lim.eje != null || lim.sinCamiones) {
+    lim.nota = li.es_puente_o_tunel ? 'Puente o túnel' : 'Señal de limitación';
+    if (cfg.vehiculo !== 'turismo') {
+      const mal = problemas(lim);
+      if (mal.length) avisar('ia-lim', '¡Atención! ' + lim.nota + ' con ' + describir(lim) + '. No pasas: ' + mal.join(', '), 'peligro', 20000);
+    }
+    nuevoPunto({...lim, fuente:'IA'});
+  }
+  for (const pz of r.peligros || []) if (pz && typeof pz === 'string') avisar('ia-' + pz.slice(0, 30), pz, 'aviso', 60000);
+}
+const num = v => (typeof v === 'number' && v > 0) ? v : (typeof v === 'string' && parseFloat(v.replace(',', '.')) > 0 ? parseFloat(v.replace(',', '.')) : null);
+function hablar(texto, urgente){
+  if (!cfg.voz || !('speechSynthesis' in window)) return;
+  try {
+    if (urgente) speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(texto.replace(/[¡!]/g, '')); u.lang = 'es-ES'; u.rate = 1.1; speechSynthesis.speak(u);
+  } catch(e) {}
+}
+
+/* ---------- bucle principal ---------- */
+function bucle(t){
+  if (!corriendo) return;
+  requestAnimationFrame(bucle);
+  if (video.readyState < 2 || !video.videoWidth) return;
+  ajustarLienzos();
+  if (t - tCarril > 66) { tCarril = t; detectarCarriles(); }
+  if (modelo && !ocupado && t - tDet > 1000 / cfg.fps) {
+    tDet = t; ocupado = true;
+    modelo.detect(video, 20, cfg.umbral / 100).then(r => { actualizarPistas(r, performance.now()); nDet++; ocupado = false; }).catch(() => { ocupado = false; });
+  }
+  actualizarTema(performance.now());
+  if (t - tFps > 1000) { fpsReal = nDet * 1000 / (t - tFps); nDet = 0; tFps = t; }
+  if (cfg.iaActiva && cfg.geminiKey && !ia.ocupado && t - ia.tUlt > cfg.iaIntervalo * 1000 && performance.now() > ia.pausa && navigator.onLine !== false) analizarIA();
+  const ahora = performance.now();
+  for (const p of pistas) if (ahora - p.visto >= 800) comprobarAdelantado(p, ahora);
+  pistas = pistas.filter(p => ahora - p.visto < 800);
+  evaluarAvisos(ahora);
+  dibujar(ahora);
+  dibujar3D();
+  pintarHud(ahora);
+}
+function ajustarLienzos(){
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  for (const [cv, cx] of [[capa, ctx], [l3d, c3d]]) {
+    const w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+}
+function rectVideo(){
+  const vw = video.videoWidth, vh = video.videoHeight, cw = capa.clientWidth, ch = capa.clientHeight;
+  const s = Math.min(cw / vw, ch / vh);
+  return {s, ox:(cw - vw * s) / 2, oy:(ch - vh * s) / 2, vw, vh};
+}
+
+/* ---------- carriles ---------- */
+function detectarCarriles(){
+  const LW = 320, LH = Math.max(90, Math.round(320 * video.videoHeight / video.videoWidth));
+  if (lc.width !== LW || lc.height !== LH) { lc.width = LW; lc.height = LH; }
+  lx.drawImage(video, 0, 0, LW, LH);
+  const px = lx.getImageData(0, 0, LW, LH).data;
+  const yH = Math.round(LH * cfg.horizonte / 100);
+  const y0 = Math.min(LH - 4, yH + Math.round(LH * 0.06)), y1 = Math.round(LH * 0.95);
+  const cx = LW / 2 + cfg.centro / 100 * LW;
+  carril.LW = LW; carril.LH = LH; carril.yIni = y0;
+  const lum = new Float32Array(LW), ptsL = [], ptsR = [];
+  for (let y = y0; y < y1; y += 2) {
+    const f = (y - yH) / (LH - yH);
+    const k = Math.max(2, Math.round(2 + f * 9));
+    let suma = 0;
+    for (let x = 0; x < LW; x++) { const i = (y * LW + x) * 4; const l = 0.3 * px[i] + 0.59 * px[i+1] + 0.11 * px[i+2]; lum[x] = l; suma += l; }
+    const media = suma / LW, mitad = LW * (0.1 + 0.85 * f);
+    const xa = Math.max(k, Math.floor(LW / 2 - mitad)), xb = Math.min(LW - k - 1, Math.ceil(LW / 2 + mitad));
+    let racha = false, ini = 0;
+    for (let x = xa; x <= xb + 1; x++) {
+      const c = lum[x];
+      const ok = x <= xb && (c - Math.max(lum[x-k], lum[x+k]) > 20) && c > media + 12;
+      if (ok && !racha) { racha = true; ini = x; }
+      else if (!ok && racha) { racha = false; if (x - ini <= 2 * k + 2) { const m = (ini + x - 1) / 2; (m < LW / 2 ? ptsL : ptsR).push([m, y]); } }
+    }
+  }
+  carril.pts = cfg.verAnalisis ? ptsL.concat(ptsR) : [];
+  let vv = 0, nn = 0;
+  for (let y = yH + 2; y < LH; y += 4) for (const x0 of [0, Math.floor(LW * 0.8)]) for (let x = x0; x < x0 + LW * 0.2; x += 4) {
+    const i = (y * LW + x) * 4; nn++; if (px[i+1] > px[i] + 8 && px[i+1] > px[i+2] + 4) vv++;
+  }
+  if (nn) entorno.verde = entorno.verde * 0.92 + (vv / nn) * 0.08;
+  let sl = 0, nl = 0;
+  for (let i = 0; i < px.length; i += 64) { sl += 0.3 * px[i] + 0.59 * px[i+1] + 0.11 * px[i+2]; nl++; }
+  if (nl) entorno.luz = entorno.luz == null ? sl / nl : entorno.luz * 0.95 + (sl / nl) * 0.05;
+  carril.L = suavizarLinea(carril.L, ransac(ptsL, -1));
+  carril.R = suavizarLinea(carril.R, ransac(ptsR, 1));
+  // ¿Línea continua o discontinua? Se mira qué parte de la línea tiene pintura
+  for (const [lado, ln, pts] of [['L', carril.L, ptsL], ['R', carril.R, ptsR]]) {
+    if (!ln || ln.conf < 0.3) { carril['tipo' + lado] = null; carril['cob' + lado] = null; continue; }
+    const filas = new Set(); for (const q of pts) if (Math.abs(ln.a * q[1] + ln.b - q[0]) < 3) filas.add(q[1]);
+    let n = 0, con = 0; for (let y = y0; y < y1; y += 2) { n++; if (filas.has(y)) con++; }
+    const cob = n ? con / n : 0, prev = carril['cob' + lado];
+    const c = prev == null ? cob : prev * 0.85 + cob * 0.15; carril['cob' + lado] = c;
+    if (c > 0.72) carril['tipo' + lado] = 'continua'; else if (c < 0.55) carril['tipo' + lado] = 'discontinua';
+  }
+  carril.off = null;
+  if (carril.L && carril.R && carril.L.conf > 0.3 && carril.R.conf > 0.3) {
+    const xl = carril.L.a * LH + carril.L.b, xr = carril.R.a * LH + carril.R.b, ancho = xr - xl;
+    if (ancho > LW * 0.25) carril.off = (cx - (xl + xr) / 2) / ancho;
+  }
+  const lim = cfg.sensCarril / 100;
+  let salida = carril.off == null ? 0 : (carril.off > lim ? 1 : (carril.off < -lim ? -1 : 0));
+  // ¿Hay una línea justo debajo del centro de tu vehículo? Entonces la estás pisando
+  let debajo = 0;
+  for (const q of ptsL.concat(ptsR)) if (q[1] > LH * 0.72 && Math.abs(q[0] - cx) < LW * 0.06) debajo++;
+  carril.pisando = debajo >= 8;
+  if (carril.pisando) salida = salida || carril.ultLado || 1;
+  if (salida) carril.ultLado = salida;
+  carril.salida = salida;
+}
+function ransac(p, signo){
+  // Busca líneas candidatas y se queda con la más cercana al centro (las de tu carril),
+  // no con la más larga (que suele ser el borde continuo de la carretera)
+  if (p.length < 10) return null;
+  const cands = []; let maxN = 0;
+  for (let it = 0; it < 120; it++) {
+    const p1 = p[(Math.random() * p.length) | 0], p2 = p[(Math.random() * p.length) | 0];
+    if (Math.abs(p1[1] - p2[1]) < 6) continue;
+    const a = (p2[0] - p1[0]) / (p2[1] - p1[1]);
+    if ((signo < 0 ? a > -0.15 : a < 0.15) || Math.abs(a) > 6) continue;
+    const b = p1[0] - a * p1[1]; let n = 0;
+    for (const q of p) if (Math.abs(a * q[1] + b - q[0]) < 3) n++;
+    if (n >= 10) { cands.push([a, b, n]); if (n > maxN) maxN = n; }
+  }
+  if (!cands.length) return null;
+  const yB = carril.LH, cx = carril.LW / 2 + cfg.centro / 100 * carril.LW;
+  let mejor = null, mejorD = Infinity;
+  for (const c of cands) {
+    if (c[2] < Math.max(10, maxN * 0.3)) continue;
+    const d = Math.abs(c[0] * yB + c[1] - cx);
+    if (d < mejorD) { mejorD = d; mejor = c; }
+  }
+  let sy = 0, sx = 0, syy = 0, sxy = 0, n = 0;
+  for (const q of p) if (Math.abs(mejor[0] * q[1] + mejor[1] - q[0]) < 3) { sy += q[1]; sx += q[0]; syy += q[1] * q[1]; sxy += q[0] * q[1]; n++; }
+  const den = n * syy - sy * sy;
+  if (Math.abs(den) < 1e-6) return {a:mejor[0], b:mejor[1]};
+  const a = (n * sxy - sx * sy) / den;
+  return {a, b:(sx - a * sy) / n};
+}
+function suavizarLinea(vieja, nueva){
+  if (nueva) {
+    if (!vieja) return {a:nueva.a, b:nueva.b, conf:0.35};
+    return {a:vieja.a * 0.65 + nueva.a * 0.35, b:vieja.b * 0.65 + nueva.b * 0.35, conf:Math.min(1, vieja.conf + 0.2)};
+  }
+  if (!vieja) return null;
+  const c = vieja.conf - 0.08;
+  return c <= 0 ? null : {...vieja, conf:c};
+}
+
+/* ---------- vehículos y personas ---------- */
+function focal(){ return (video.videoWidth / 2) / Math.tan(cfg.fov * Math.PI / 360); }
+function distancia(cls, box){
+  const c = CLASES[cls]; if (!c || !c.h || box[3] < 4) return null;
+  return Math.max(1, Math.min(150, c.h * focal() / box[3]));
+}
+function iou(a, b){
+  const x1 = Math.max(a[0], b[0]), y1 = Math.max(a[1], b[1]), x2 = Math.min(a[0] + a[2], b[0] + b[2]), y2 = Math.min(a[1] + a[3], b[1] + b[3]);
+  const i = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+  return i / (a[2] * a[3] + b[2] * b[3] - i || 1);
+}
+function actualizarPistas(dets, ahora){
+  const nuevos = dets.filter(d => CLASES[d.class]);
+  for (const p of pistas) p.usada = false;
+  for (const n of nuevos) {
+    let mejor = null, m = 0.25;
+    for (const p of pistas) {
+      if (p.usada) continue;
+      if (p.cls !== n.class && !(CLASES[p.cls].veh && CLASES[n.class].veh)) continue;
+      const v = iou(p.box, n.bbox); if (v > m) { m = v; mejor = p; }
+    }
+    const d = distancia(n.class, n.bbox);
+    if (mejor) {
+      const dt = (ahora - mejor.t) / 1000;
+      if (d != null && mejor.d != null && dt > 0.02) { const vc = (mejor.d - d) / dt; mejor.vc = mejor.vc * 0.7 + Math.max(-30, Math.min(30, vc)) * 0.3; }
+      mejor.d = d == null ? null : (mejor.d == null ? d : mejor.d * 0.6 + d * 0.4);
+      mejor.box = mejor.box.map((v, i) => v * 0.4 + n.bbox[i] * 0.6);
+      Object.assign(mejor, {cls:n.class, score:n.score, t:ahora, visto:ahora, usada:true});
+    } else {
+      pistas.push({id:++sigId, cls:n.class, box:n.bbox.slice(), score:n.score, d, vc:0, t:ahora, visto:ahora, usada:true, base:null});
+    }
+  }
+  if (nuevos.some(n => n.class === 'person' || n.class === 'traffic light' || n.class === 'stop sign')) entorno.ultUrbano = ahora;
+  const f = focal(), cxv = video.videoWidth / 2 + cfg.centro / 100 * video.videoWidth;
+  for (const p of pistas) {
+    p.lat = p.d == null ? null : ((p.box[0] + p.box[2] / 2) - cxv) * p.d / f;
+    p.enCarril = enMiCarril(p);
+  }
+}
+function enMiCarril(p){
+  const c = CLASES[p.cls]; if (!c.veh && !c.per && !c.ani) return false;
+  if (carril.L && carril.R && carril.L.conf > 0.3 && carril.R.conf > 0.3) {
+    const k = carril.LW / video.videoWidth, x = (p.box[0] + p.box[2] / 2) * k, y = Math.min(carril.LH, (p.box[1] + p.box[3]) * k);
+    const xl = carril.L.a * y + carril.L.b, xr = carril.R.a * y + carril.R.b, mg = (xr - xl) * 0.1;
+    if (xr - xl > 4) return x > xl - mg && x < xr + mg;
+  }
+  return p.lat != null && Math.abs(p.lat) < 1.7;
+}
+function lider(){
+  let m = null;
+  for (const p of pistas) if (p.enCarril && CLASES[p.cls].veh && p.d != null && (!m || p.d < m.d)) m = p;
+  return m;
+}
+
+/* ---------- vehículos adelantados y punto ciego ---------- */
+// Un vehículo del carril de al lado que se va de la imagen muy cerca y mientras te acercas a él = lo estás adelantando
+let ciego = [], nAdelantados = 0;
+function comprobarAdelantado(p, ahora){
+  const c = CLASES[p.cls];
+  if (!c.veh || p.enCarril || p.lat == null || p.d == null) return;
+  const al = Math.abs(p.lat);
+  if (al < 1.4 || al > 6.5 || p.d > 16 || p.vc < 0.3) return;
+  const vw = video.videoWidth, vh = video.videoHeight, b = p.box;
+  const enBorde = b[0] < vw * 0.1 || b[0] + b[2] > vw * 0.9 || b[1] + b[3] > vh * 0.9;
+  if (!enBorde) return;
+  const dur = Math.max(2.5, Math.min(9, ((c.la || 4.5) + 6) / Math.max(1, p.vc)));
+  const lado = p.lat > 0 ? 1 : -1;
+  ciego.push({lado, cls:p.cls, t0:ahora, dur, an:c.an, la:c.la});
+  nAdelantados++;
+  if (cfg.avAdelantar) avisar('adelantado', 'Has adelantado a ' + (p.cls === 'motorcycle' || p.cls === 'bicycle' ? 'una ' : 'un ') + c.es.toLowerCase() + '. Va a tu ' + (lado > 0 ? 'derecha' : 'izquierda'), 'info', 1500);
+}
+function enPuntoCiego(ahora){
+  ciego = ciego.filter(x => ahora - x.t0 < x.dur * 1000);
+  return ciego;
+}
+
+/* ---------- avisos ---------- */
+function evaluarAvisos(ahora){
+  const v = velocidad(), L = lider();
+  if (cfg.avCerca && L) {
+    const vms = (v || 0) / 3.6;
+    const ttc = L.vc > 1.5 ? L.d / L.vc : Infinity;
+    const hw = vms > 8 ? L.d / vms : Infinity;
+    if (ttc < 2.2 && L.d < 60) avisar('colision', '¡Cuidado, frena! ' + CLASES[L.cls].es + ' muy cerca', 'peligro');
+    else if (hw < cfg.distSeg / 10) avisar('distancia', 'Demasiado cerca del ' + CLASES[L.cls].es.toLowerCase(), 'aviso');
+  }
+  if (cfg.avPersona) {
+    const per = pistas.find(p => p.cls === 'person' && p.enCarril && p.d != null && p.d < 40);
+    if (per) avisar('persona', 'Persona en la calzada', 'peligro');
+    const ani = pistas.find(p => CLASES[p.cls].ani && p.enCarril && p.d != null && p.d < 60);
+    if (ani) avisar('animal', CLASES[ani.cls].es + ' en la calzada', 'peligro');
+  }
+  if (cfg.avCarril && carril.salida && (v == null || v >= cfg.velMinCarril)) {
+    avisar('carril', carril.salida > 0 ? 'Te sales del carril por la derecha' : 'Te sales del carril por la izquierda', 'aviso');
+  }
+  if (cfg.avArranque && v != null && v < 3) {
+    if (paradoDesde == null) paradoDesde = ahora;
+    if (L && L.d < 20) {
+      if (L.base == null) L.base = L.d;
+      else if (L.base !== Infinity && ahora - paradoDesde > 3000 && L.d - L.base > 4) { avisar('arranque', 'El de delante ha arrancado', 'info'); L.base = Infinity; }
+    }
+  } else paradoDesde = null;
+  if (cfg.avAdelantar) {
+    const ac = enPuntoCiego(ahora);
+    const hacia = carril.salida || (carril.pisando ? carril.ultLado : 0);
+    const peli = ac.find(x => hacia && x.lado === hacia);
+    if (peli) avisar('ciego', '¡Cuidado! ' + CLASES[peli.cls].es + ' en tu punto ciego a la ' + (peli.lado > 0 ? 'derecha' : 'izquierda'), 'peligro', 3000);
+  }
+  const lim = limiteActual();
+  if (cfg.avExceso && lim && v != null && v > lim.v + cfg.tolerancia) avisar('exceso', 'Vas a ' + Math.round(v) + ', el límite es ' + lim.v, 'aviso', 15000);
+  if (cfg.avContinua && carril.pisando) {
+    const tipo = carril.ultLado > 0 ? carril.tipoR : carril.tipoL;
+    if (tipo === 'continua') avisar('continua', 'Estás pisando una línea continua', 'aviso');
+  }
+  if (ahora > tAvisoFin) $('#aviso').className = '';
+}
+function avisar(tipo, texto, nivel, espera){
+  const ahora = performance.now();
+  if (ultimoAviso[tipo] && ahora - ultimoAviso[tipo] < (espera == null ? 5000 : espera)) return;
+  ultimoAviso[tipo] = ahora;
+  const a = $('#aviso'); a.textContent = texto; a.className = nivel; tAvisoFin = ahora + 2600;
+  pitido(nivel);
+  hablar(texto, nivel !== 'info');
+  if (navigator.vibrate && nivel === 'peligro') navigator.vibrate([200, 100, 200]);
+}
+function pitido(nivel){
+  if (!cfg.pitido || !audio) return;
+  const tonos = {peligro:[900, 900, 900], aviso:[680, 680], info:[520]}[nivel];
+  let t = audio.currentTime;
+  for (const fq of tonos) {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = 'square'; o.frequency.value = fq;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.17); t += 0.21;
+  }
+}
+
+/* ---------- dibujo sobre la cámara ---------- */
+function etiqueta(cx, x, y, texto, fondo, tinta){
+  cx.font = '700 13px system-ui, sans-serif';
+  const w = cx.measureText(texto).width + 12, h = 20;
+  y = Math.max(h, y); x = Math.max(0, Math.min(x, cx.canvas.clientWidth - w - 2));
+  cx.fillStyle = fondo; cx.beginPath(); cx.roundRect ? cx.roundRect(x, y - h, w, h, 4) : cx.rect(x, y - h, w, h); cx.fill();
+  cx.fillStyle = tinta; cx.fillText(texto, x + 6, y - 6);
+}
+function dibujar(ahora){
+  const W = capa.clientWidth, H = capa.clientHeight; ctx.clearRect(0, 0, W, H);
+  const r = rectVideo(), k = r.vw / carril.LW;
+  const aP = (x, y) => [r.ox + x * k * r.s, r.oy + y * k * r.s];
+  if (cfg.verAnalisis) {
+    ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.setLineDash([4, 6]);
+    const yh = carril.LH * cfg.horizonte / 100, [hx1, hy] = aP(0, yh), [hx2] = aP(carril.LW, yh);
+    ctx.beginPath(); ctx.moveTo(hx1, hy); ctx.lineTo(hx2, hy); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#5BD48A';
+    for (const [x, y] of carril.pts) { const [a, b] = aP(x, y); ctx.fillRect(a - 1.5, b - 1.5, 3, 3); }
+  }
+  const {L, R} = carril, yA = carril.yIni, yB = carril.LH;
+  const colCarril = carril.salida ? '#F5A524' : '#4CC2FF';
+  if (L && R && L.conf > 0.3 && R.conf > 0.3) {
+    const p = [aP(L.a * yA + L.b, yA), aP(R.a * yA + R.b, yA), aP(R.a * yB + R.b, yB), aP(L.a * yB + L.b, yB)];
+    ctx.fillStyle = carril.salida ? 'rgba(245,165,36,.18)' : 'rgba(76,194,255,.16)';
+    ctx.beginPath(); p.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fill();
+  }
+  ctx.lineWidth = 4; ctx.strokeStyle = colCarril;
+  for (const [ln, tipo] of [[L, carril.tipoL], [R, carril.tipoR]]) {
+    if (!ln || ln.conf < 0.3) continue;
+    ctx.setLineDash(tipo === 'continua' ? [] : [18, 14]);
+    const [x1, y1] = aP(ln.a * yA + ln.b, yA), [x2, y2] = aP(ln.a * yB + ln.b, yB);
+    ctx.globalAlpha = Math.min(1, ln.conf + 0.2); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+  ctx.globalAlpha = 1; ctx.setLineDash([]);
+  const Ld = lider();
+  for (const p of pistas) {
+    const c = CLASES[p.cls], x = r.ox + p.box[0] * r.s, y = r.oy + p.box[1] * r.s, w = p.box[2] * r.s, h = p.box[3] * r.s;
+    const esL = p === Ld;
+    ctx.lineWidth = esL ? 3.5 : 2; ctx.strokeStyle = c.col; ctx.strokeRect(x, y, w, h);
+    const lat = p.lat != null && !p.enCarril && Math.abs(p.lat) > 1 ? ' · ' + Math.abs(p.lat).toFixed(1).replace('.', ',') + ' m ' + (p.lat < 0 ? 'izq' : 'dch') : '';
+    const txt = c.es + (p.d != null ? ' · ' + Math.round(p.d) + ' m' : '') + lat;
+    etiqueta(ctx, x - 1, y - 2, txt, c.col, c.col === '#4CC2FF' ? '#04121C' : (c.col === '#F5A524' ? '#1F1300' : '#1A0302'));
+  }
+}
+function pintarHud(ahora){
+  const v = velocidad();
+  $('#vel').textContent = v == null ? '--' : Math.round(v);
+  $('#velUd').textContent = modoVideo ? 'km/h · simulada' : (v == null ? 'km/h · sin GPS' : 'km/h · GPS');
+  const n = pistas.length;
+  let est = modelo ? 'Detectando · ' + fpsReal.toFixed(0) + ' fps' : (cargandoModelo ? 'Cargando detector…' : 'Sin detector · solo carriles');
+  if (cfg.iaActiva && cfg.geminiKey) est += ' · ' + (ia.estado || 'IA…');
+  if (grabador && grabador.state === 'recording') est = 'Grabando · ' + est;
+  $('#estado').textContent = est;
+  let tc;
+  if (carril.pisando) tc = 'Estás pisando la línea' + ((carril.ultLado > 0 ? carril.tipoR : carril.tipoL) === 'continua' ? ' continua' : '');
+  else if (carril.off == null) tc = (carril.L || carril.R) ? 'Solo veo una línea del carril' : 'Buscando las líneas del carril…';
+  else if (carril.salida) tc = carril.salida > 0 ? 'Te vas a la derecha' : 'Te vas a la izquierda';
+  else tc = Math.abs(carril.off) < 0.1 ? 'Bien centrado en el carril' : (carril.off > 0 ? 'Un poco a la derecha' : 'Un poco a la izquierda');
+  $('#txtCarril').textContent = tc;
+  const nv = pistas.filter(p => CLASES[p.cls].veh || CLASES[p.cls].per || CLASES[p.cls].ani).length;
+  $('#resumen3d').textContent = (nv ? nv + (nv === 1 ? ' detectado' : ' detectados') : '') + (nAdelantados ? (nv ? ' · ' : '') + nAdelantados + (nAdelantados === 1 ? ' adelantado' : ' adelantados') : '');
+  // límite y vía
+  const lim = limiteActual(), hl = $('#hudLimite');
+  if (lim) { hl.style.display = 'flex'; $('#limCirculo').textContent = lim.v; $('#limFuente').textContent = lim.fuente; hl.classList.toggle('exceso', v != null && v > lim.v + cfg.tolerancia); }
+  else hl.style.display = 'none';
+  const hv = $('#hudVia'), via = mapa.via;
+  if (via || mapa.estado || mapa.radar || mapa.limitacion) {
+    hv.style.display = 'flex';
+    $('#viaNombre').textContent = via ? via.nombre : (mapa.estado || '');
+    const datos = [];
+    if (via) { datos.push(NOMBRE_TIPO[via.tipo]); if (via.porSentido) datos.push(via.porSentido + (via.porSentido === 1 ? ' carril' : ' carriles') + (via.oneway ? '' : ' por sentido')); }
+    $('#viaDatos').textContent = datos.join(' · ');
+    const lm = mapa.limitacion, el = $('#viaLimit');
+    el.textContent = lm ? lm.nombre + ' a ' + Math.round(lm.d / 10) * 10 + ' m · ' + describir(lm) + (lm.mal.length ? ' · NO PASAS' : ' · pasas') : '';
+    el.className = 'radar ' + (lm ? (lm.mal.length ? 'mal' : 'bien') : '');
+    $('#viaRadar').textContent = mapa.radar ? 'Radar a ' + Math.round(mapa.radar.d / 10) * 10 + ' m' + (mapa.radar.max ? ' · ' + mapa.radar.max : '') : '';
+  } else hv.style.display = 'none';
+  // señales que ha leído la IA (las últimas 25 s)
+  const hs = $('#hudSenales'), vis = ia.senales.filter(x => ahora - x.t < 25000).slice(0, 4);
+  const firma = vis.map(x => x.k).join('#');
+  if (hs.dataset.firma !== firma) {
+    hs.dataset.firma = firma; hs.textContent = '';
+    for (const x of vis) { const d = document.createElement('div'); d.className = 'senal'; const i = document.createElement('i'); i.style.background = COLOR_SENAL[x.tipo] || '#B8C0CC'; d.append(i, x.texto); hs.appendChild(d); }
+  }
+}
+
+/* ---------- vista 3D ---------- */
+// Cámara virtual detrás y por encima de tu vehículo, al estilo de la pantalla de un Tesla.
+// Mundo: x = derecha, y = arriba, z = hacia delante (metros). Tu parabrisas está en z = 0.
+// El paisaje (árboles, edificios, guardarraíles) es decorado según el entorno; lo detectado de verdad
+// son los vehículos, personas y animales.
+let odo3d = 0, t3d = 0;
+const entorno = {modo:'autovia', cand:null, tCand:0, verde:0, ultUrbano:-1e9, luz:null};
+const NOMBRE_ENTORNO = {autovia:'Autovía', ciudad:'Ciudad', pueblo:'Pueblo', campo:'Campo'};
+const NOMBRE_VEG = {olivar:'olivar', frutales:'frutales', vina:'viñedo', bosque:'bosque', monte:'monte', cultivo:'cultivos', prado:'prado'};
+function actualizarEntorno(ahora){
+  let m;
+  if (cfg.entorno && cfg.entorno !== 'auto') m = cfg.entorno;
+  else {
+    const v = velocidad(), urb = ahora - entorno.ultUrbano < 20000;
+    const tv = mapa.via && mapa.via.tipo, tl = mapa.lugar && mapa.lugar.tipo;
+    if (mapa.urbano || tv === 'urbana' || tv === 'plataforma') m = tl || 'pueblo';
+    else if (tv === 'autovia') m = 'autovia';
+    else if (tv === 'convencional' || tv === 'enlace') m = 'campo';
+    else if (v != null && v >= 75) m = 'autovia';
+    else if (entorno.verde > 0.22) m = 'campo';
+    else if (urb || (v != null && v < 50)) m = tl || 'pueblo';
+    else m = 'autovia';
+  }
+  if (m === entorno.modo) { entorno.cand = null; return; }
+  if (cfg.entorno && cfg.entorno !== 'auto') { entorno.modo = m; return; }
+  if (entorno.cand !== m) { entorno.cand = m; entorno.tCand = ahora; }
+  else if (ahora - entorno.tCand > 3000) { entorno.modo = m; entorno.cand = null; }
+}
+function camara3D(W, H){
+  const alto = H / W > 0.9;
+  const cam = {x:0, y:alto ? 4.6 : 3.8, z:alto ? -12 : -10.5}, mira = 24;
+  const pitch = Math.atan2(cam.y, mira - cam.z), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const f = Math.min(W * 0.72, H * 1.25), cx = W / 2, cy = H * (alto ? 0.3 : 0.36);
+  const P = (x, y, z) => {
+    const X = x - cam.x, Y = y - cam.y, Z = z - cam.z;
+    const zc = Z * cp - Y * sp, yc = Y * cp + Z * sp;
+    if (zc < 0.3) return null;
+    return [cx + f * X / zc, cy - f * yc / zc, zc];
+  };
+  P.f = f; P.hz = cy - f * Math.tan(-pitch) ; P.cam = cam;
+  return P;
+}
+function rgb(c){
+  if (Array.isArray(c)) return c;
+  if (c[0] === '#') { const n = parseInt(c.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+  return c.match(/\d+/g).slice(0, 3).map(Number);
+}
+function tono(c, k){
+  const [r, g, b] = rgb(c), m = v => Math.max(0, Math.min(255, Math.round(v * k)));
+  return 'rgb(' + m(r) + ',' + m(g) + ',' + m(b) + ')';
+}
+function poli(pts, relleno){
+  if (pts.some(q => !q)) return;
+  c3d.beginPath(); pts.forEach(([x, y], i) => i ? c3d.lineTo(x, y) : c3d.moveTo(x, y)); c3d.closePath();
+  c3d.fillStyle = relleno; c3d.fill();
+}
+// Caja sólida con caras sombreadas: x0..x1, y0..y1, z0..z1
+function bloque(P, x0, x1, y0, y1, z0, z1, col){
+  const lado = (x0 + x1) / 2 > 0 ? x0 : x1;
+  if (Math.abs((x0 + x1) / 2) > 0.3) poli([P(lado, y0, z0), P(lado, y0, z1), P(lado, y1, z1), P(lado, y1, z0)], tono(col, 0.66));
+  poli([P(x0, y0, z0), P(x1, y0, z0), P(x1, y1, z0), P(x0, y1, z0)], tono(col, 0.84));
+  poli([P(x0, y1, z0), P(x1, y1, z0), P(x1, y1, z1), P(x0, y1, z1)], tono(col, 1.06));
+}
+function sombra(P, x, z, an, la){
+  poli([P(x - an * 0.6, 0.01, z - 0.3), P(x + an * 0.6, 0.01, z - 0.3), P(x + an * 0.6, 0.01, z + la + 0.3), P(x - an * 0.6, 0.01, z + la + 0.3)], 'rgba(0,0,0,.35)');
+}
+function luces(P, x, a, y, z){
+  for (const sx of [-1, 1]) {
+    const x0 = Math.min(x + sx * (a - 0.08), x + sx * (a - 0.42)), x1 = Math.max(x + sx * (a - 0.08), x + sx * (a - 0.42));
+    poli([P(x0, y, z - 0.01), P(x1, y, z - 0.01), P(x1, y + 0.14, z - 0.01), P(x0, y + 0.14, z - 0.01)], '#FF3B30');
+  }
+}
+function figura(P, cls, x, z, col){
+  const c = CLASES[cls] || {an:1.8, la:4.3, al:1.5}, a = c.an / 2;
+  sombra(P, x, z, c.an, c.la);
+  if (cls === 'truck') {
+    bloque(P, x - a + 0.05, x + a - 0.05, 0.5, 3.0, z + c.la - 2.2, z + c.la, tono(col, 0.9));
+    bloque(P, x - a, x + a, 0.5, c.al, z, z + c.la - 2.3, col);
+    luces(P, x, a, 0.7, z);
+  } else if (cls === 'bus') {
+    bloque(P, x - a, x + a, 0.35, c.al, z, z + c.la, col);
+    poli([P(x - a + 0.15, 2.0, z - 0.01), P(x + a - 0.15, 2.0, z - 0.01), P(x + a - 0.15, 2.7, z - 0.01), P(x - a + 0.15, 2.7, z - 0.01)], '#33404F');
+    luces(P, x, a, 0.6, z);
+  } else if (cls === 'person') {
+    bloque(P, x - 0.22, x + 0.22, 0, 1.45, z, z + 0.3, col);
+    bloque(P, x - 0.13, x + 0.13, 1.5, 1.78, z + 0.02, z + 0.28, col);
+  } else if (c.ani) {
+    bloque(P, x - a, x + a, c.al * 0.4, c.al * 0.85, z + 0.3, z + c.la, col);
+    bloque(P, x - a * 0.6, x + a * 0.6, c.al * 0.6, c.al, z, z + 0.4, col);
+  } else if (cls === 'motorcycle' || cls === 'bicycle') {
+    bloque(P, x - 0.18, x + 0.18, 0.25, 0.95, z, z + c.la, tono(col, 0.85));
+    bloque(P, x - 0.25, x + 0.25, 0.95, 1.6, z + 0.6, z + 1.1, col);
+    luces(P, x, 0.3, 0.75, z);
+  } else {
+    bloque(P, x - a, x + a, 0.3, 0.95, z, z + c.la, col);
+    bloque(P, x - a * 0.82, x + a * 0.82, 0.95, c.al, z + c.la * 0.28, z + c.la * 0.72, tono(col, 0.97));
+    const zv = z + c.la * 0.28 - 0.01;
+    poli([P(x - a * 0.62, 1.05, zv), P(x + a * 0.62, 1.05, zv), P(x + a * 0.55, c.al - 0.12, zv), P(x - a * 0.55, c.al - 0.12, zv)], '#33404F');
+    luces(P, x, a, 0.72, z);
+  }
+}
+function paleta(dia){
+  return dia ? {
+    cielo:['#4F8FD0', '#BCD7EE'], monte:'#8EA6B8', skyline:'#A7B3C1', fondoCaja:'#DDE5EE',
+    suelo:{autovia:'#7F9A63', ciudad:'#9EA4AC', pueblo:'#B9AA8E', campo:'#86A35F'},
+    tierra:{olivar:'#B2805A', frutales:'#9C8A5C', vina:'#B59368', bosque:'#5D7E45', monte:'#9A9A6A', cultivo:'#C7B26C', prado:'#86A35F'},
+    asf:['#5B616B', '#7E858F'], acera:'#BEC2C8', marcaBorde:'#F2F4F7', marcaOtra:'#FFFFFF', bruma:'200,220,236', texto:'#25303D', guarda:'#B9C1CB',
+    edif:['#C9CED5', '#B6BEC8', '#DAD4C8'], ventana:'rgba(70,105,140,.75)', copa:['#3E8A4E', '#4F9B5B'], olivo:'#7E9258', pino:'#2F6A3A', vina:'#6E8E3E',
+    pared:'#F2EEE6', tejado:'#B4532E', farolaLuz:null, vehiculo:'#E9EDF2'
+  } : {
+    cielo:['#0A0F16', '#1E2633'], monte:'#18212A', skyline:'#1A212C', fondoCaja:null,
+    suelo:{autovia:'#111614', ciudad:'#14181E', pueblo:'#17181C', campo:'#13251A'},
+    tierra:{olivar:'#2A1F18', frutales:'#24221A', vina:'#2A2219', bosque:'#0F1F13', monte:'#1D1E16', cultivo:'#26241A', prado:'#13251A'},
+    asf:['#2E3540', '#1A2029'], acera:'#2C333D', marcaBorde:'#8A93A3', marcaOtra:'#9AA3B1', bruma:'30,38,51', texto:'#7C8695', guarda:'#8892A0',
+    edif:['#3A4352', '#444D5C', '#353D4A'], ventana:'rgba(255,214,140,.55)', copa:['#2F6B45', '#3A7D4F'], olivo:'#34452F', pino:'#1E3D25', vina:'#2B3A22',
+    pared:'#4E525A', tejado:'#4A2C24', farolaLuz:'rgba(255,226,160,.9)', vehiculo:'#C9D1DC'
+  };
+}
+let PAL = paleta(false);
+// número pseudoaleatorio fijo para cada posición (el paisaje no "baila")
+function azar(n){ const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+function arbol(P, x, z, k){
+  const alto = 4 + k * 4, copa = 1.6 + k * 1.4;
+  bloque(P, x - 0.18, x + 0.18, 0, alto * 0.45, z, z + 0.36, '#5A4632');
+  const c = P(x, alto * 0.62, z + 0.2), b = P(x + copa, alto * 0.62, z + 0.2);
+  if (!c || !b) return;
+  const r = Math.abs(b[0] - c[0]);
+  c3d.fillStyle = k > 0.5 ? PAL.copa[0] : PAL.copa[1]; c3d.beginPath(); c3d.ellipse(c[0], c[1], r, r * 1.15, 0, 0, Math.PI * 2); c3d.fill();
+  c3d.fillStyle = 'rgba(255,255,255,.08)'; c3d.beginPath(); c3d.ellipse(c[0] - r * 0.3, c[1] - r * 0.35, r * 0.45, r * 0.4, 0, 0, Math.PI * 2); c3d.fill();
+}
+function edificio(P, x, z, k, lado){
+  const alto = 6 + k * 16, fondo = 8 + k * 6, ancho = 6 + azar(k * 9) * 6;
+  const x0 = lado > 0 ? x : x - ancho, x1 = lado > 0 ? x + ancho : x;
+  const base = PAL.edif[Math.floor(k * 3) % 3];
+  bloque(P, x0, x1, 0, alto, z, z + fondo, base);
+  const xf = lado > 0 ? x0 - 0.02 : x1 + 0.02;
+  for (let piso = 2; piso < alto - 1; piso += 3) for (let w = 1; w < fondo - 1; w += 2.4) {
+    if (!tema.dia && azar(piso * 7 + w * 3 + k * 100) < 0.45) continue;
+    poli([P(xf, piso, z + w), P(xf, piso, z + w + 1.2), P(xf, piso + 1.2, z + w + 1.2), P(xf, piso + 1.2, z + w)], PAL.ventana);
+  }
+}
+function farola(P, x, z, lado){
+  bloque(P, x - 0.08, x + 0.08, 0, 7, z, z + 0.16, '#6B7584');
+  bloque(P, Math.min(x, x - lado * 1.6), Math.max(x, x - lado * 1.6), 6.8, 7, z, z + 0.16, '#6B7584');
+  const l = P(x - lado * 1.5, 6.75, z + 0.08);
+  if (l && PAL.farolaLuz) { c3d.fillStyle = PAL.farolaLuz; c3d.beginPath(); c3d.arc(l[0], l[1], Math.max(1.5, P.f * 0.18 / l[2]), 0, Math.PI * 2); c3d.fill(); }
+}
+// casa de pueblo: paredes blancas, tejado a dos aguas, ventanas
+function casa(P, x, z, k, lado){
+  const plantas = k > 0.55 ? 2 : 1, alto = plantas * 3.1, largo = 6 + k * 5, fondo = 7;
+  const x0 = lado > 0 ? x : x - fondo, x1 = lado > 0 ? x + fondo : x;
+  bloque(P, x0, x1, 0, alto, z, z + largo, PAL.pared);
+  const xm = (x0 + x1) / 2, xc = lado > 0 ? x0 : x1, cum = alto + 1.7;
+  poli([P(xc, alto, z), P(xc, alto, z + largo), P(xm, cum, z + largo), P(xm, cum, z)], tono(PAL.tejado, 1));
+  poli([P(x0, alto, z), P(x1, alto, z), P(xm, cum, z)], tono(PAL.pared, 0.86));
+  const xf = xc + (lado > 0 ? -0.02 : 0.02);
+  for (let pl = 0; pl < plantas; pl++) for (let w = 1; w < largo - 1; w += 2.6) {
+    const y = pl * 3.1 + 1.1, luz = !tema.dia && azar(w * 5 + pl * 11 + k * 50) > 0.5;
+    poli([P(xf, y, z + w), P(xf, y, z + w + 1), P(xf, y + 1.1, z + w + 1), P(xf, y + 1.1, z + w)], luz ? 'rgba(255,214,140,.7)' : (tema.dia ? '#55606E' : '#22262C'));
+  }
+}
+function iglesia(P, x, z, lado){
+  const x0 = lado > 0 ? x : x - 4.5, x1 = lado > 0 ? x + 4.5 : x;
+  bloque(P, x0, x1, 0, 17, z, z + 4.5, tono(PAL.pared, 0.95));
+  const xm = (x0 + x1) / 2;
+  poli([P(x0, 17, z), P(x1, 17, z), P(xm, 20.5, z + 2.25)], tono(PAL.tejado, 0.9));
+  poli([P(lado > 0 ? x0 : x1, 17, z), P(lado > 0 ? x0 : x1, 17, z + 4.5), P(xm, 20.5, z + 2.25)], tono(PAL.tejado, 0.75));
+}
+function olivo(P, x, z, k){
+  const t = P(x, 0, z), c = P(x, 1.9 + k * 0.6, z), b = P(x + 1.5 + k * 0.5, 1.9, z);
+  if (!t || !c || !b) return;
+  const r = Math.abs(b[0] - c[0]);
+  c3d.strokeStyle = '#5A4632'; c3d.lineWidth = Math.max(1, r * 0.18); c3d.beginPath(); c3d.moveTo(t[0], t[1]); c3d.lineTo(c[0], c[1] + r * 0.5); c3d.stroke();
+  c3d.fillStyle = PAL.olivo; c3d.beginPath(); c3d.ellipse(c[0], c[1], r, r * 0.8, 0, 0, Math.PI * 2); c3d.fill();
+}
+function pino(P, x, z, k){
+  const alto = 6 + k * 6, b1 = P(x - 1.6, alto * 0.25, z), b2 = P(x + 1.6, alto * 0.25, z), top = P(x, alto, z), t = P(x, 0, z);
+  if (!b1 || !b2 || !top || !t) return;
+  c3d.strokeStyle = '#5A4632'; c3d.lineWidth = Math.max(1, (b2[0] - b1[0]) * 0.08); c3d.beginPath(); c3d.moveTo(t[0], t[1]); c3d.lineTo(t[0], b1[1]); c3d.stroke();
+  c3d.fillStyle = PAL.pino; c3d.beginPath(); c3d.moveTo(b1[0], b1[1]); c3d.lineTo(top[0], top[1]); c3d.lineTo(b2[0], b2[1]); c3d.closePath(); c3d.fill();
+}
+function cepa(P, x, z){
+  const a = P(x - 0.4, 0, z), b = P(x + 0.4, 0, z), c = P(x, 1.1, z);
+  if (!a || !b || !c) return;
+  c3d.fillStyle = PAL.vina; c3d.beginPath(); c3d.ellipse(c[0], (a[1] + c[1]) / 2, Math.max(1, (b[0] - a[0]) / 1.2), Math.max(1, (a[1] - c[1]) / 2), 0, 0, Math.PI * 2); c3d.fill();
+}
+const cosasObra = [];
+function cono(P, x, z){
+  const b1 = P(x - 0.22, 0, z), b2 = P(x + 0.22, 0, z), t = P(x, 0.75, z);
+  if (!b1 || !b2 || !t) return;
+  c3d.fillStyle = '#FF7A1A'; c3d.beginPath(); c3d.moveTo(b1[0], b1[1]); c3d.lineTo(t[0], t[1]); c3d.lineTo(b2[0], b2[1]); c3d.closePath(); c3d.fill();
+  const m1 = P(x - 0.13, 0.36, z), m2 = P(x + 0.13, 0.36, z), m3 = P(x + 0.1, 0.48, z), m4 = P(x - 0.1, 0.48, z);
+  poli([m1, m2, m3, m4], '#F2F4F7');
+}
+function geometriaVia(){
+  const ahora = performance.now();
+  let N = null, mi = null, contrario = false;
+  if (mapa.via) { N = mapa.via.porSentido; contrario = !mapa.via.oneway; }
+  if (ia.carriles && ahora - ia.carriles.t < 60000) { if (ia.carriles.total) N = ia.carriles.total; if (ia.carriles.mi) mi = ia.carriles.mi; }
+  if (!N) { N = 3; mi = 2; contrario = false; }
+  N = Math.max(1, Math.min(6, N)); if (!mi || mi > N) mi = N;
+  const lineas = [];
+  for (let j = 1; j < N; j++) {
+    const x = (j - mi) * 3.5 + 1.75;
+    let tipo = 'discontinua';
+    if (Math.abs(x - 1.75) < 0.1 && carril.tipoR) tipo = carril.tipoR;
+    if (Math.abs(x + 1.75) < 0.1 && carril.tipoL) tipo = carril.tipoL;
+    lineas.push({x, tipo});
+  }
+  if (contrario) {
+    const x = (0 - mi) * 3.5 + 1.75;
+    lineas.push({x, tipo:mi === 1 && carril.tipoL ? carril.tipoL : 'continua'});
+  }
+  return {N, mi, contrario, contrarioN:contrario ? Math.max(1, Math.min(3, N)) : 0, lineas};
+}
+function dibujar3D(){
+  const W = l3d.clientWidth, H = l3d.clientHeight;
+  if (W < 20 || H < 20) return;
+  const ahora = performance.now(), dt = t3d ? Math.min(0.2, (ahora - t3d) / 1000) : 0; t3d = ahora;
+  actualizarEntorno(ahora);
+  const v = velocidad(); odo3d += ((v || 0) / 3.6) * dt;
+  const P = camara3D(W, H), LEJOS = 160, CERCA = P.cam.z + 1.2, modo = entorno.modo;
+  const hz = (P(0, 0, 2000) || [0, H * 0.3])[1];
+  // cielo y suelo
+  PAL = paleta(tema.dia);
+  const veg = (modo === 'campo' || modo === 'autovia') ? (mapa.veg || (modo === 'campo' ? 'prado' : null)) : null;
+  const cielo = c3d.createLinearGradient(0, 0, 0, hz);
+  cielo.addColorStop(0, PAL.cielo[0]); cielo.addColorStop(1, PAL.cielo[1]);
+  c3d.fillStyle = cielo; c3d.fillRect(0, 0, W, hz + 1);
+  c3d.fillStyle = veg && modo === 'campo' ? PAL.tierra[veg] : PAL.suelo[modo]; c3d.fillRect(0, hz, W, H - hz);
+  // montes o perfil de ciudad al fondo
+  c3d.fillStyle = modo === 'ciudad' ? PAL.skyline : PAL.monte;
+  c3d.beginPath(); c3d.moveTo(0, hz);
+  for (let x = 0; x <= W; x += 6) {
+    const h = modo === 'ciudad' ? (azar(Math.floor(x / 18)) * 22 + 6) : (Math.sin(x / W * 7) * 6 + Math.sin(x / W * 17 + 1) * 4 + 10);
+    c3d.lineTo(x, hz - h);
+  }
+  c3d.lineTo(W, hz); c3d.closePath(); c3d.fill();
+  const desp = carril.off == null ? 0 : carril.off * 3.5;
+  const geo = geometriaVia();
+  const xI = (1 - geo.mi) * 3.5 - 1.75 - (geo.contrario ? 3.5 * geo.contrarioN : 0) - 0.6, xD = (geo.N - geo.mi) * 3.5 + 1.75 + 0.6;
+  const borde = Math.max(-xI, xD);
+  const fuera = (sx, k) => (sx < 0 ? xI - k : xD + k) - desp;
+  const alerta = carril.salida ? '#F5A524' : '#4CC2FF';
+  // arcén / acera / hierba junto a la carretera
+  if (modo === 'ciudad' || modo === 'pueblo') for (const sx of [-1, 1]) poli([P(fuera(sx, 0), 0.01, CERCA), P(fuera(sx, modo === 'pueblo' ? 1.8 : 3.5), 0.01, CERCA), P(fuera(sx, modo === 'pueblo' ? 1.8 : 3.5), 0.01, LEJOS), P(fuera(sx, 0), 0.01, LEJOS)], PAL.acera);
+  // en autovía, la tierra o el campo de más allá del arcén
+  if (modo === 'autovia' && veg) for (const sx of [-1, 1]) poli([P(fuera(sx, 3), 0.005, CERCA), P(fuera(sx, 120), 0.005, CERCA), P(fuera(sx, 120), 0.005, LEJOS), P(fuera(sx, 3), 0.005, LEJOS)], PAL.tierra[veg]);
+  // parcelas de cultivo
+  if (modo === 'campo' && veg === 'cultivo') for (let w = Math.floor(odo3d / 40) * 40; w < odo3d + LEJOS; w += 40) for (const sx of [-1, 1]) {
+    const z = w - odo3d; if (z + 40 < CERCA) continue;
+    poli([P(fuera(sx, 2), 0.004, z), P(fuera(sx, 80), 0.004, z), P(fuera(sx, 80), 0.004, z + 40), P(fuera(sx, 2), 0.004, z + 40)], azar(w + sx) > 0.5 ? (tema.dia ? '#A6B85C' : '#1F2A18') : PAL.tierra.cultivo);
+  }
+  // asfalto
+  const near = P(0, 0, CERCA) || [0, H], far = P(0, 0, LEJOS) || [0, 0];
+  const asf = c3d.createLinearGradient(0, near[1], 0, far[1]);
+  asf.addColorStop(0, PAL.asf[0]); asf.addColorStop(1, PAL.asf[1]);
+  poli([P(xI - desp, 0, CERCA), P(xD - desp, 0, CERCA), P(xD - desp, 0, LEJOS), P(xI - desp, 0, LEJOS)], asf);
+  if (geo.contrario) poli([P(xI - desp, 0.005, CERCA), P(-1.75 - (geo.mi - 1) * 3.5 - desp, 0.005, CERCA), P(-1.75 - (geo.mi - 1) * 3.5 - desp, 0.005, LEJOS), P(xI - desp, 0.005, LEJOS)], 'rgba(0,0,0,.18)');
+  // tu carril iluminado
+  const brillo = c3d.createLinearGradient(0, near[1], 0, far[1]);
+  brillo.addColorStop(0, carril.salida ? 'rgba(245,165,36,.32)' : 'rgba(76,194,255,.26)'); brillo.addColorStop(1, 'rgba(76,194,255,0)');
+  poli([P(-1.75 - desp, 0, CERCA), P(1.75 - desp, 0, CERCA), P(1.75 - desp, 0, 90), P(-1.75 - desp, 0, 90)], brillo);
+  // marcas viales
+  const marca = (x, z0, z1, col, an) => {
+    const q = [P(x - an, 0.01, z0), P(x + an, 0.01, z0), P(x + an, 0.01, z1), P(x - an, 0.01, z1)];
+    if (q.some(e => !e)) return;
+    c3d.globalAlpha = Math.max(0.12, 1 - z0 / LEJOS); poli(q, col); c3d.globalAlpha = 1;
+  };
+  for (const bx of [xI + 0.3, xD - 0.3]) for (let z = CERCA; z < LEJOS; z += 10) marca(bx - desp, z, z + 10, PAL.marcaBorde, 0.08);
+  const fase = odo3d % 12;
+  // líneas entre carriles; la central con el sentido contrario es amarilla si es continua? en España es blanca
+  for (const ln of geo.lineas) {
+    const mio = Math.abs(ln.x) < 2;
+    const col = mio ? alerta : PAL.marcaOtra, an = mio ? 0.09 : 0.06;
+    if (ln.tipo === 'continua') marca(ln.x - desp, CERCA, LEJOS, col, an);
+    else for (let z = CERCA - fase; z < LEJOS; z += 12) marca(ln.x - desp, Math.max(CERCA, z), z + 5, col, an);
+  }
+  // conos de obras en el carril cortado
+  if (ia.obras && ahora - ia.obras.t < 60000) {
+    const cort = ia.obras.cortados || '';
+    const carrilesC = /derech/.test(cort) ? [geo.N] : /izquier/.test(cort) ? [1] : /central/.test(cort) ? [Math.ceil(geo.N / 2)] : /varios/.test(cort) ? [1, geo.N] : [];
+    for (const k of carrilesC) for (let z = 14; z < 90; z += 6) { const x = (k - geo.mi) * 3.5 - desp; cosasObra.push({z, x}); }
+  }
+  // objetos: paisaje + lo detectado, de lejos a cerca
+  const cosas = cosasObra.splice(0).map(o => ({z:o.z, d: () => cono(P, o.x, o.z)}));
+  const paso = {autovia:30, ciudad:16, pueblo:9, campo:9}[modo];
+  // olivar / viñedo / bosque en filas, en campo y más allá del guardarraíl en autovía
+  if (veg === 'olivar' || veg === 'frutales' || veg === 'vina' || veg === 'bosque' || veg === 'monte') {
+    const pf = veg === 'vina' ? 3 : 7, cols = veg === 'vina' ? 6 : 4, desde = modo === 'autovia' ? 9 : 3;
+    for (let w = Math.floor((odo3d + CERCA) / pf) * pf; w < odo3d + 110; w += pf) {
+      const z = w - odo3d; if (z < CERCA) continue;
+      for (const sx of [-1, 1]) for (let c = 0; c < cols; c++) {
+        const k = azar(w * 3 + c * 17 + sx), x = fuera(sx, desde + c * (veg === 'vina' ? 2.5 : 7) + (veg === 'bosque' || veg === 'monte' ? k * 5 : 0));
+        if ((veg === 'bosque' || veg === 'monte') && k < (veg === 'monte' ? 0.6 : 0.3)) continue;
+        cosas.push({z, d: veg === 'vina' ? () => cepa(P, x, z) : (veg === 'bosque' || veg === 'monte') ? () => pino(P, x, z, k) : () => olivo(P, x, z, k)});
+      }
+    }
+  }
+  const ini = Math.floor((odo3d + CERCA) / paso) * paso;
+  for (let w = ini; w < odo3d + LEJOS; w += paso) {
+    const z = w - odo3d, n = Math.round(w / paso);
+    if (z < CERCA) continue;
+    for (const sx of [-1, 1]) {
+      const k = azar(n * 2 + (sx > 0 ? 1 : 0));
+      if (modo === 'autovia') {
+        cosas.push({z, d: () => farola(P, fuera(sx, 1.4), z, sx)});
+        if (!veg && k > 0.45) cosas.push({z:z + 12, d: () => arbol(P, fuera(sx, 9 + k * 10), z + 12, k)});
+      } else if (modo === 'pueblo') {
+        if (k > 0.04 || z < 30) cosas.push({z, d: () => casa(P, fuera(sx, 1.8), z, k, sx)});
+        else cosas.push({z, d: () => iglesia(P, fuera(sx, 1.8), z, sx)});
+        if (k > 0.75) cosas.push({z:z + 4, d: () => farola(P, fuera(sx, 0.6), z + 4, sx)});
+      } else if (modo === 'ciudad') {
+        cosas.push({z, d: () => edificio(P, fuera(sx, 4.5), z, k, sx)});
+        if (k > 0.5) cosas.push({z:z + 8, d: () => farola(P, fuera(sx, 0.8), z + 8, sx)});
+      } else if (!veg || veg === 'prado' || veg === 'cultivo') {
+        if (k > (veg === 'cultivo' ? 0.75 : 0.25)) cosas.push({z, d: () => arbol(P, fuera(sx, 2.5 + k * 9), z, k)});
+        if (k > 0.7 && veg !== 'cultivo') cosas.push({z:z + 4, d: () => arbol(P, fuera(sx, 12 + k * 8), z + 4, 1 - k)});
+      }
+    }
+  }
+  // puente o gálibo delante
+  const lm = mapa.limitacion;
+  if (lm && lm.altura != null && lm.d < 160) {
+    const z = lm.d, hP = lm.altura, colP = lm.mal.length ? '#B4443C' : '#56657A';
+    cosas.push({z:z + 6, d: () => {
+      for (const xp of [xI - 0.8, xD + 0.2]) bloque(P, xp - desp, xp + 0.6 - desp, 0, hP, z, z + 6, '#4A5566');
+      bloque(P, xI - 0.8 - desp, xD + 0.8 - desp, hP, hP + 1.1, z, z + 6, colP);
+      const q = P(0, hP + 1.6, z);
+      if (q) chips.push({x:q[0], y:q[1], txt:'Gálibo ' + fmtM(hP) + (lm.mal.length ? ' · NO PASAS' : ''), col:lm.mal.length ? '#FF5A4E' : '#5BD48A', pri:-1});
+    }});
+  }
+  // guardarraíl de autovía
+  if (modo === 'autovia') for (const sx of [-1, 1]) {
+    const x = fuera(sx, 0.4);
+    poli([P(x, 0.55, CERCA), P(x, 0.55, LEJOS), P(x, 0.85, LEJOS), P(x, 0.85, CERCA)], PAL.guarda);
+  }
+  const L = lider(), recien = t => ultimoAviso[t] && ahora - ultimoAviso[t] < 2500;
+  const chips = [];
+  for (const p of pistas) {
+    const c = CLASES[p.cls];
+    if (p.d == null || p.lat == null || !(c.veh || c.per || c.ani)) continue;
+    let col = PAL.vehiculo;
+    if (c.per || c.ani) col = '#FF8A80';
+    if (p === L) col = recien('colision') ? '#FF5A4E' : (recien('distancia') ? '#F5A524' : '#E8EEF5');
+    cosas.push({z:p.d, d: () => figura(P, p.cls, p.lat, p.d, col)});
+    const top = P(p.lat, (c.al || 1.5) + 0.5, p.d);
+    if (top && (p.d < 60 || p === L)) chips.push({x:top[0], y:top[1], txt:c.es + ' · ' + Math.round(p.d) + ' m', col:c.col, pri:p === L ? 0 : p.d});
+  }
+  cosas.sort((a, b) => b.z - a.z).forEach(o => o.d());
+  // bruma al fondo para dar profundidad
+  const bruma = c3d.createLinearGradient(0, hz - 30, 0, hz + 40);
+  bruma.addColorStop(0, 'rgba(' + PAL.bruma + ',0)'); bruma.addColorStop(0.45, 'rgba(' + PAL.bruma + ',.55)'); bruma.addColorStop(1, 'rgba(' + PAL.bruma + ',0)');
+  c3d.fillStyle = bruma; c3d.fillRect(0, hz - 30, W, 70);
+  // vehículos adelantados que siguen a tu lado (punto ciego)
+  for (const x of enPuntoCiego(ahora)) {
+    const k = (ahora - x.t0) / (x.dur * 1000), zf = -2 - k * 12;
+    c3d.globalAlpha = Math.max(0.25, 0.85 - k * 0.6);
+    figura(P, x.cls, x.lado * 3.5, zf, '#F5A524');
+    c3d.globalAlpha = 1;
+    const q = P(x.lado * 3.5, (CLASES[x.cls].al || 1.5) + 0.6, zf + 2);
+    if (q) { chips.push({x:q[0], y:q[1], txt:'Punto ciego', col:'#F5A524', pri:-2}); }
+  }
+  // tu vehículo
+  figura(P, 'car', -desp * 0, -4.4, '#F4F7FB');
+  // marcas de distancia
+  c3d.font = '600 10px system-ui, sans-serif'; c3d.fillStyle = PAL.texto; c3d.textAlign = 'left';
+  for (const m of [10, 25]) { const q = P(xD + 0.6 - desp, 0, m); if (q && q[0] < W - 30) c3d.fillText(m + ' m', q[0] + 4, q[1]); }
+  // etiquetas sin pisarse
+  c3d.font = '700 11px system-ui, sans-serif'; c3d.textAlign = 'center';
+  chips.sort((a, b) => a.pri - b.pri);
+  const yMin = ia.obras && ahora - ia.obras.t < 60000 ? 78 : 42;
+  const puestos = [];
+  for (const ch of chips) {
+    const w = c3d.measureText(ch.txt).width + 12, h = 18;
+    const x = Math.max(w / 2 + 2, Math.min(W - w / 2 - 2, ch.x));
+    let y = null;
+    for (const dy of [0, -20, 20, -40, 40, -60]) {
+      const yy = ch.y + dy;
+      if (yy < yMin || yy > H - 26) continue;
+      if (!puestos.some(r => Math.abs(r.x - x) < (r.w + w) / 2 + 3 && Math.abs(r.y - yy) < h + 2)) { y = yy; break; }
+    }
+    if (y == null) continue;
+    puestos.push({x, y, w});
+    c3d.fillStyle = ch.col; c3d.beginPath(); c3d.roundRect ? c3d.roundRect(x - w / 2, y - h, w, h, 5) : c3d.rect(x - w / 2, y - h, w, h); c3d.fill();
+    c3d.fillStyle = ch.col === '#4CC2FF' ? '#04121C' : (ch.col === '#F5A524' ? '#1F1300' : '#1A0302');
+    c3d.fillText(ch.txt, x, y - 5);
+  }
+  if (ia.obras && ahora - ia.obras.t < 60000) {
+    const txo = 'OBRAS' + (ia.obras.contrario ? ' · carril en sentido contrario' : (ia.obras.cortados && ia.obras.cortados !== 'ninguno' ? ' · carril ' + ia.obras.cortados + ' cortado' : ''));
+    c3d.font = '800 12px system-ui, sans-serif'; c3d.textAlign = 'center';
+    const wo = Math.min(W - 16, c3d.measureText(txo).width + 16);
+    c3d.fillStyle = '#F5A524'; c3d.beginPath(); c3d.roundRect ? c3d.roundRect(W / 2 - wo / 2, 30, wo, 22, 6) : c3d.rect(W / 2 - wo / 2, 30, wo, 22); c3d.fill();
+    c3d.fillStyle = '#1F1300'; c3d.fillText(txo, W / 2, 45, W - 24);
+  }
+  // entorno abajo a la izquierda
+  c3d.textAlign = 'left'; c3d.font = '600 11px system-ui, sans-serif';
+  const et = NOMBRE_ENTORNO[modo] + (veg && modo === 'campo' ? ' · ' + NOMBRE_VEG[veg] : (veg && modo === 'autovia' ? ' · entre ' + NOMBRE_VEG[veg] : '')) + (modo !== 'autovia' && mapa.lugar && mapa.lugar.nombre && (modo === 'pueblo' || modo === 'ciudad') ? ' · ' + mapa.lugar.nombre : '') + (tema.dia ? ' · día' : ' · noche');
+  const we = c3d.measureText(et).width + 14;
+  c3d.fillStyle = 'rgba(11,14,19,.75)'; c3d.beginPath(); c3d.roundRect ? c3d.roundRect(8, H - 26, we, 19, 6) : c3d.rect(8, H - 26, we, 19); c3d.fill();
+  c3d.fillStyle = '#B8C0CC'; c3d.fillText(et, 15, H - 12);
+}
+
+/* ---------- grabar ---------- */
+$('#bGrabar').onclick = () => {
+  if (modoVideo || !flujo) { avisar('grabar', 'Solo se puede grabar con la cámara', 'info'); return; }
+  if (grabador && grabador.state === 'recording') { grabador.stop(); return; }
+  try {
+    const tipos = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
+    const tipo = tipos.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+    grabador = new MediaRecorder(flujo, tipo ? {mimeType:tipo} : undefined); trozos = [];
+    grabador.ondataavailable = e => { if (e.data.size) trozos.push(e.data); };
+    grabador.onstop = () => {
+      $('#bGrabar').classList.remove('activo'); $('#txtGrabar').textContent = 'Grabar'; $('#puntoRec').style.display = 'none';
+      const blob = new Blob(trozos, {type:grabador.mimeType || 'video/webm'});
+      const d = new Date(), z = n => String(n).padStart(2, '0');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+      a.download = 'visionruta-' + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()) + (blob.type.includes('mp4') ? '.mp4' : '.webm');
+      document.body.appendChild(a); a.click(); a.remove();
+    };
+    grabador.start(1000);
+    $('#bGrabar').classList.add('activo'); $('#txtGrabar').textContent = 'Parar grab.'; $('#puntoRec').style.display = 'inline-block';
+  } catch(e) { avisar('grabar', 'Este móvil no deja grabar', 'info'); }
+};
+
+/* ---------- ajustes ---------- */
+const AJUSTES = [
+  {sec:'TU VEHÍCULO'},
+  {id:'vehiculo', t:'Qué conduces', d:'Para los límites de velocidad que te tocan', op:[['turismo', 'Turismo o moto'], ['furgoneta', 'Furgoneta (derivado de turismo)'], ['camion', 'Camión o furgón de más de 3.500 kg'], ['remolque', 'Con remolque']]},
+  {id:'alto', t:'Altura total', num:[1, 5, 0.01], ud:'m', d:'Mídela con la carga, si la llevas alta'},
+  {id:'ancho', t:'Anchura', num:[1, 3, 0.01], ud:'m'},
+  {id:'largo', t:'Longitud', num:[2, 25, 0.1], ud:'m'},
+  {id:'peso', t:'Peso total con carga', num:[1, 60, 0.5], ud:'t'},
+  {id:'eje', t:'Peso por eje', num:[1, 15, 0.5], ud:'t'},
+  {id:'margenAlto', t:'Margen de seguridad en altura', r:[0, 30, 5], fmt:v => v + ' cm'},
+  {id:'avLimitaciones', t:'Avisar de puentes, túneles y limitaciones', d:'Solo si no conduces un turismo'},
+  {custom:'puntos'},
+  {custom:'nube'},
+  {sec:'AVISOS'},
+  {id:'avExceso', t:'Exceso de velocidad'},
+  {id:'tolerancia', t:'Avisar a partir de', r:[0, 10, 1], fmt:v => '+' + v + ' km/h sobre el límite'},
+  {id:'avRadar', t:'Radares fijos', d:'Según OpenStreetMap: puede faltar alguno'},
+  {id:'avContinua', t:'Pisar línea continua'},
+  {id:'avCerca', t:'Vehículo demasiado cerca', d:'Avisa si te acercas mucho al de delante o frena de golpe'},
+  {id:'distSeg', t:'Distancia de seguridad', r:[5, 25, 1], fmt:v => (v / 10).toFixed(1) + ' s'},
+  {id:'avCarril', t:'Salida de carril'},
+  {id:'sensCarril', t:'Margen antes de avisar', r:[15, 45, 1], fmt:v => v < 22 ? 'Muy sensible' : (v < 32 ? 'Normal' : 'Poco sensible')},
+  {id:'velMinCarril', t:'Avisar de carril desde', r:[0, 100, 5], fmt:v => v + ' km/h'},
+  {id:'avPersona', t:'Persona o animal en la calzada'},
+  {id:'avAdelantar', t:'Vehículo adelantado y punto ciego', d:'Te dice a quién has adelantado y te avisa si vas a cambiarte hacia su lado'},
+  {id:'avArranque', t:'El de delante ha arrancado', d:'Cuando estás parado en un atasco o semáforo'},
+  {id:'pitido', t:'Pitido'},
+  {id:'voz', t:'Decirlo en voz alta'},
+  {sec:'IA PARA SEÑALES Y OBRAS (GEMINI)'},
+  {id:'iaActiva', t:'Leer señales, obras y carriles con IA', d:'Manda una foto cada pocos segundos a Google. Gasta datos'},
+  {id:'geminiKey', t:'Clave de Gemini', d:'La misma que usas en TimerPro. Se guarda solo en este móvil', txt:true},
+  {id:'iaIntervalo', t:'Una foto cada', r:[2, 15, 1], fmt:v => v + ' segundos'},
+  {id:'iaModelo', t:'Modelo de IA', op:[['lite', 'Rápido (recomendado)'], ['flash', 'Más preciso, algo más lento']]},
+  {id:'vozSenales', t:'Decir las señales en voz alta'},
+  {sec:'MAPAS'},
+  {id:'mapaActivo', t:'Tipo de vía, límites y radares', d:'Con el GPS y los mapas libres de OpenStreetMap'},
+  {sec:'VISTA 3D'},
+  {id:'entorno', t:'Paisaje alrededor', d:'Automático según el mapa de donde estés', op:[['auto', 'Automático'], ['autovia', 'Autovía'], ['ciudad', 'Ciudad'], ['pueblo', 'Pueblo'], ['campo', 'Campo']]},
+  {id:'tema', t:'Modo día / noche', d:'Automático según la salida y puesta del sol donde estés', op:[['auto', 'Automático'], ['dia', 'Siempre día'], ['noche', 'Siempre noche']]},
+  {sec:'CÁMARA Y COLOCACIÓN'},
+  {id:'horizonte', t:'Altura del horizonte', d:'Dónde se junta la carretera con el cielo en la imagen', r:[25, 70, 1], fmt:v => v + ' %'},
+  {id:'centro', t:'Centro de tu vehículo', d:'Si el móvil no está en el centro del parabrisas', r:[-25, 25, 1], fmt:v => v === 0 ? 'Centrado' : (v > 0 ? v + ' % a la derecha' : -v + ' % a la izquierda')},
+  {id:'fov', t:'Ángulo de la cámara', d:'Para calcular las distancias', r:[50, 110, 1], fmt:v => v + '°'},
+  {id:'verAnalisis', t:'Ver lo que analiza', d:'Enseña el horizonte y los puntos de las líneas que encuentra'},
+  {sec:'DETECTOR'},
+  {id:'modelo', t:'Detector', op:[['lite_mobilenet_v2', 'Rápido (recomendado)'], ['mobilenet_v2', 'Más preciso, más lento']]},
+  {id:'fps', t:'Análisis por segundo', d:'Menos = el móvil se calienta menos', r:[2, 20, 1], fmt:v => v + ' por segundo'},
+  {id:'umbral', t:'Seguridad mínima para marcar', r:[30, 80, 5], fmt:v => v + ' %'},
+  {sec:'PRUEBAS CON VÍDEO'},
+  {id:'velSim', t:'Velocidad simulada', d:'Solo cuando pruebas con un vídeo grabado', r:[0, 130, 5], fmt:v => v + ' km/h'}
+];
+function pintarAjustes(){
+  const cu = $('#cuerpoAjustes'); cu.textContent = '';
+  for (const a of AJUSTES) {
+    if (a.sec) { const h = document.createElement('h3'); h.textContent = a.sec; cu.appendChild(h); continue; }
+    if (a.custom === 'puntos') { cu.appendChild(seccionPuntos()); continue; }
+    if (a.custom === 'nube') { cu.appendChild(seccionNube()); continue; }
+    const fila = document.createElement('div'); fila.className = 'fila';
+    const idc = 'aj_' + a.id;
+    const lab = document.createElement('label'); lab.htmlFor = idc; lab.textContent = a.t;
+    if (a.d) { const sm = document.createElement('small'); sm.textContent = a.d; lab.appendChild(sm); }
+    if (a.r) {
+      fila.classList.add('rango');
+      const top = document.createElement('div'); top.className = 'top';
+      const out = document.createElement('output'); out.textContent = a.fmt(cfg[a.id]);
+      top.append(lab, out);
+      const inp = document.createElement('input'); inp.type = 'range'; inp.id = idc; inp.min = a.r[0]; inp.max = a.r[1]; inp.step = a.r[2]; inp.value = cfg[a.id];
+      inp.oninput = () => { cfg[a.id] = Number(inp.value); out.textContent = a.fmt(cfg[a.id]); guardarCfg(); };
+      fila.append(top, inp);
+    } else if (a.num) {
+      const inp = document.createElement('input'); inp.type = 'number'; inp.id = idc; inp.min = a.num[0]; inp.max = a.num[1]; inp.step = a.num[2]; inp.value = cfg[a.id]; inp.inputMode = 'decimal';
+      inp.style.cssText = 'background:var(--panel2);color:var(--texto);border:1px solid var(--borde);border-radius:10px;min-height:44px;padding:0 10px;font-size:16px;width:96px;text-align:right';
+      inp.onchange = () => { const v = parseFloat(String(inp.value).replace(',', '.')); if (!isNaN(v)) { cfg[a.id] = v; cfg._vehTs = new Date().toISOString(); guardarCfg(); nubeProgramar(); } };
+      const env = document.createElement('div'); env.style.cssText = 'display:flex;align-items:center;gap:6px'; const ud = document.createElement('span'); ud.textContent = a.ud; ud.style.color = 'var(--suave)';
+      env.append(inp, ud); fila.append(lab, env);
+    } else if (a.txt) {
+      fila.classList.add('rango');
+      const inp = document.createElement('input'); inp.type = 'password'; inp.id = idc; inp.value = cfg[a.id] || ''; inp.autocomplete = 'off'; inp.spellcheck = false;
+      inp.style.cssText = 'background:var(--panel2);color:var(--texto);border:1px solid var(--borde);border-radius:10px;min-height:44px;padding:0 10px;font-size:15px;width:100%';
+      inp.onchange = () => { cfg[a.id] = inp.value.trim(); guardarCfg(); ia.modelo = null; ia.pausa = 0; ia.estado = ''; };
+      fila.append(lab, inp);
+    } else if (a.op) {
+      const sel = document.createElement('select'); sel.id = idc;
+      for (const [v, t] of a.op) { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); }
+      sel.value = cfg[a.id];
+      sel.onchange = () => { cfg[a.id] = sel.value; guardarCfg(); if (a.id === 'modelo') { modelo = null; cargandoModelo = null; if (corriendo) cargarDetector().catch(() => {}); } if (a.id === 'iaModelo') ia.modelo = null; if (a.id === 'tema') actualizarTema(performance.now(), true); if (a.id === 'vehiculo') { cfg._vehTs = new Date().toISOString(); guardarCfg(); nubeProgramar(); if (mapa.ways && gps.pos) elegirVia(gps.pos); } };
+      fila.append(lab, sel);
+    } else {
+      const inp = document.createElement('input'); inp.type = 'checkbox'; inp.id = idc; inp.checked = !!cfg[a.id];
+      inp.onchange = () => { cfg[a.id] = inp.checked; guardarCfg(); };
+      fila.append(lab, inp);
+    }
+    cu.appendChild(fila);
+  }
+  const rest = document.createElement('button'); rest.type = 'button'; rest.className = 'grande secu'; rest.style.width = '100%'; rest.style.marginTop = '18px';
+  rest.textContent = 'Volver a los ajustes de fábrica';
+  rest.onclick = () => { cfg = {...DEF}; guardarCfg(); pintarAjustes(); };
+  cu.appendChild(rest);
+}
+function seccionPuntos(){
+  const caja = document.createElement('div');
+  const h = document.createElement('h3'); h.textContent = 'MI BASE DE DATOS DE PUENTES Y LIMITACIONES'; caja.appendChild(h);
+  const ex = document.createElement('p'); ex.style.cssText = 'color:var(--suave);font-size:13px;margin:0 0 8px;line-height:1.4';
+  ex.textContent = 'Se llena sola con lo que lea la IA, y puedes añadir tú lo que sepas. Se guarda en este móvil. Usa Exportar para pasarla a otro.';
+  caja.appendChild(ex);
+  const campos = [['fAlt', 'Altura libre (m)'], ['fPeso', 'Peso máximo (t)'], ['fAnc', 'Anchura máxima (m)'], ['fNota', 'Nota (ej. puente de la N-323)']];
+  const grid = document.createElement('div'); grid.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px';
+  for (const [id, t] of campos) {
+    const l = document.createElement('label'); l.style.cssText = 'display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--suave)' + (id === 'fNota' ? ';grid-column:1/-1' : '');
+    const i = document.createElement('input'); i.id = id; i.type = id === 'fNota' ? 'text' : 'number'; i.step = '0.01'; i.inputMode = id === 'fNota' ? 'text' : 'decimal';
+    i.style.cssText = 'background:var(--panel2);color:var(--texto);border:1px solid var(--borde);border-radius:10px;min-height:44px;padding:0 10px;font-size:16px';
+    l.append(t, i); grid.appendChild(l);
+  }
+  caja.appendChild(grid);
+  const msg = document.createElement('p'); msg.style.cssText = 'font-size:13px;color:#9BE7B7;min-height:18px;margin:6px 0'; msg.setAttribute('role', 'status');
+  const bG = document.createElement('button'); bG.type = 'button'; bG.className = 'grande prim'; bG.style.cssText = 'width:100%;margin-top:8px';
+  bG.textContent = 'Guardar en mi posición actual';
+  bG.onclick = () => {
+    const v = id => { const x = parseFloat(String(document.getElementById(id).value).replace(',', '.')); return isNaN(x) ? null : x; };
+    const d = {altura:v('fAlt'), peso:v('fPeso'), anchura:v('fAnc'), nota:document.getElementById('fNota').value.trim(), fuente:'yo'};
+    if (d.altura == null && d.peso == null && d.anchura == null) { msg.style.color = '#FFB4AE'; msg.textContent = 'Pon al menos la altura, el peso o la anchura.'; return; }
+    if (!nuevoPunto(d)) { msg.style.color = '#FFB4AE'; msg.textContent = 'No hay GPS todavía. Arranca la cámara y espera a tener posición.'; return; }
+    msg.style.color = '#9BE7B7'; msg.textContent = 'Guardado.'; pintarLista();
+  };
+  caja.append(bG, msg);
+  const lista = document.createElement('div'); lista.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:6px';
+  function pintarLista(){
+    lista.textContent = '';
+    const vivos = misPuntos.filter(m => !m.borrado);
+    if (!vivos.length) { const p0 = document.createElement('p'); p0.style.cssText = 'color:var(--tenue);font-size:13px;margin:4px 0'; p0.textContent = 'Todavía no hay puntos guardados.'; lista.appendChild(p0); }
+    for (const m of vivos.slice().reverse()) {
+      const f = document.createElement('div'); f.style.cssText = 'display:flex;align-items:center;gap:8px;background:var(--panel2);border-radius:10px;padding:8px 10px';
+      const t = document.createElement('div'); t.style.cssText = 'flex:1;font-size:13px;line-height:1.35';
+      const a = document.createElement('b'); a.textContent = (m.nota || 'Punto') + ' · ' + describir(m);
+      const b = document.createElement('span'); b.style.color = 'var(--tenue)'; b.textContent = ' — ' + (m.fuente === 'IA' ? 'leído por la IA' : 'añadido por ti') + ', ' + new Date(m.fecha).toLocaleDateString('es-ES');
+      t.append(a, b);
+      const ver = document.createElement('a'); ver.href = 'https://www.openstreetmap.org/?mlat=' + m.lat + '&mlon=' + m.lon + '#map=18/' + m.lat + '/' + m.lon; ver.target = '_blank'; ver.rel = 'noopener'; ver.textContent = 'Mapa'; ver.style.cssText = 'color:#4CC2FF;font-size:13px;min-height:44px;display:flex;align-items:center';
+      const del = document.createElement('button'); del.type = 'button'; del.className = 'cerrar'; del.textContent = 'Borrar'; del.setAttribute('aria-label', 'Borrar este punto');
+      del.onclick = () => { m.borrado = true; m.actualizado = new Date().toISOString(); guardarPuntos(); nubeProgramar(); pintarLista(); };
+      f.append(t, ver, del); lista.appendChild(f);
+    }
+  }
+  pintarLista(); caja.appendChild(lista);
+  const fila = document.createElement('div'); fila.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px';
+  const bE = document.createElement('button'); bE.type = 'button'; bE.className = 'grande secu'; bE.textContent = 'Exportar';
+  bE.onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(misPuntos.filter(m => !m.borrado), null, 1)], {type:'application/json'})); a.download = 'visionruta-puntos.json'; document.body.appendChild(a); a.click(); a.remove(); };
+  const bI = document.createElement('button'); bI.type = 'button'; bI.className = 'grande secu'; bI.textContent = 'Importar';
+  const fi = document.createElement('input'); fi.type = 'file'; fi.accept = 'application/json,.json'; fi.hidden = true;
+  bI.onclick = () => fi.click();
+  fi.onchange = async () => {
+    try {
+      const nuevos = JSON.parse(await fi.files[0].text()); let n = 0;
+      for (const m of nuevos) if (m && m.lat && m.lon && !misPuntos.some(x => x.id === m.id)) { misPuntos.push({...m, actualizado:new Date().toISOString()}); n++; }
+      guardarPuntos(); nubeProgramar(); pintarLista(); msg.style.color = '#9BE7B7'; msg.textContent = n + ' puntos nuevos importados.';
+    } catch(e) { msg.style.color = '#FFB4AE'; msg.textContent = 'Ese archivo no es una copia de VisiónRuta.'; }
+    fi.value = '';
+  };
+  fila.append(bE, bI); caja.append(fila, fi);
+  return caja;
+}
+const abrirAjustes = () => { pintarAjustes(); $('#dlgAjustes').showModal(); };
+$('#bAjustes').onclick = abrirAjustes; $('#bAjustesIni').onclick = abrirAjustes;
+$('#bCerrarAjustes').onclick = () => $('#dlgAjustes').close();
+
+actualizarTema(performance.now(), true);
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
