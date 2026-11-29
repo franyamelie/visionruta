@@ -134,8 +134,6 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
     <button class="grande secu" id="bVideo" type="button">Probar con un vídeo</button>
     <input type="file" id="archivoVideo" accept="video/*" hidden>
     <button class="grande secu" id="bAjustesIni" type="button">Ajustes</button>
-    <button class="grande secu" id="bInstalar" type="button" hidden>📲 Poner el icono en el móvil</button>
-    <div class="nota" id="notaInstalar" hidden></div>
     <div id="estadoCarga" role="status"></div>
     <div class="nota"><b>Solo es una ayuda.</b> Las distancias son aproximadas y la app puede fallar con lluvia, de noche o con el sol de frente. No mires la pantalla mientras conduces: los avisos suenan y se dicen en voz alta.</div>
     <div class="nota">Coches, personas, animales y carriles se analizan en el propio móvil, sin enviar imágenes. Solo la IA de señales (Gemini), si la activas, manda una foto cada pocos segundos a Google. La primera vez descarga el detector (unos 11 MB); después funciona sin cobertura.</div>
@@ -149,7 +147,7 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
 
 <script>
 'use strict';
-const BUILD = 'build-20261129-02';
+const BUILD = 'build-20261129-01';
 // Detector: YOLO11n (mucho más preciso que el anterior). El modelo va en tu propio repositorio (yolo11n.onnx)
 const URL_ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
 const MODELO_YOLO = 'yolo11n.onnx', TAM_YOLO = 416;
@@ -1998,32 +1996,6 @@ function seccionPuntos(){
 const abrirAjustes = () => { pintarAjustes(); $('#dlgAjustes').showModal(); };
 $('#bAjustes').onclick = abrirAjustes; $('#bAjustesIni').onclick = abrirAjustes;
 $('#bCerrarAjustes').onclick = () => $('#dlgAjustes').close();
-
-/* ---------- instalar como icono en el móvil ---------- */
-let avisoInstalar = null;
-const yaInstalada = () => matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-const esIphone = /iphone|ipad|ipod/i.test(navigator.userAgent);
-function pintarInstalar(){
-  const b = $('#bInstalar'), n = $('#notaInstalar');
-  if (yaInstalada()) { b.hidden = true; n.hidden = true; return; }
-  b.hidden = false;
-}
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); avisoInstalar = e; pintarInstalar(); });
-window.addEventListener('appinstalled', () => { avisoInstalar = null; const n = $('#notaInstalar'); n.hidden = false; n.innerHTML = '<b>Listo.</b> Ya tienes el icono de VisiónRuta en la pantalla del móvil.'; $('#bInstalar').hidden = true; });
-$('#bInstalar').onclick = async () => {
-  const n = $('#notaInstalar');
-  if (avisoInstalar) {
-    avisoInstalar.prompt();
-    try { await avisoInstalar.userChoice; } catch(e) {}
-    avisoInstalar = null;
-    return;
-  }
-  n.hidden = false;
-  n.innerHTML = esIphone
-    ? '<b>En iPhone:</b> abre esta página en Safari, pulsa el botón <b>Compartir</b> (el cuadrado con la flecha) y elige <b>Añadir a pantalla de inicio</b>.'
-    : '<b>En Android:</b> pulsa los <b>tres puntos ⋮</b> de Chrome, arriba a la derecha, y elige <b>Instalar aplicación</b> (o <b>Añadir a pantalla de inicio</b>).';
-};
-pintarInstalar();
 
 actualizarTema(performance.now(), true);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
