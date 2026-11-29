@@ -147,7 +147,7 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
 
 <script>
 'use strict';
-const BUILD = 'build-20261129-01';
+const BUILD = 'build-20261129-02';
 // Detector: YOLO11n (mucho más preciso que el anterior). El modelo va en tu propio repositorio (yolo11n.onnx)
 const URL_ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
 const MODELO_YOLO = 'yolo11n.onnx', TAM_YOLO = 416;
@@ -433,6 +433,12 @@ function elegirVia(pos){
     }
   }
   const nueva = mejor && mejorP < 45 ? interpretarVia(mejor) : null;
+  // Dentro de un pueblo o ciudad (zona urbana en el mapa, o una calle, avenida, plaza…) es vía urbana,
+  // aunque el mapa la tenga como carretera: el límite genérico es 50 o 30, no 90
+  if (nueva && nueva.tipo === 'convencional' && (mapa.urbano || /^(calle|c\/|avda|avenida|plaza|paseo|ronda|travesía|camino urbano)\b/i.test((mejor.tags || {}).name || ''))) {
+    nueva.tipo = 'urbana'; nueva.gen = limiteGenerico('urbana', nueva.porSentido || 1);
+    if (nueva.nombre === NOMBRE_TIPO.convencional) nueva.nombre = NOMBRE_TIPO.urbana;
+  }
   if (nueva && mapa.via && nueva.id !== mapa.via.id && ia.limite) ia.limite = null; // cambias de vía: la señal anterior deja de valer
   mapa.via = nueva;
 }
