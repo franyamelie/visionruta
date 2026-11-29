@@ -16,16 +16,24 @@ html.claro .boton.activo{background:#FDE3E1;color:#7A1410}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--fondo);color:var(--texto);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
 button{font-family:inherit}
-#app{position:fixed;inset:0;display:flex;flex-direction:column}
-#escena{position:relative;flex:1 1 auto;min-height:0;background:#000;overflow:hidden}
-#video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#app{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--fondo)}
+#lateral{display:contents}
+/* Vista 3D grande arriba; la cámara real debajo; los botones al final */
+#caja3d{order:1;position:relative;flex:1 1 auto;min-height:0;margin:0;background:var(--panel);overflow:hidden}
+#escena{order:2;position:relative;flex:0 0 34%;min-height:0;background:#000;overflow:hidden;margin:8px 10px 0;border-radius:14px}
+#barra{order:3}
+#video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
 #capa{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#lateral{flex:0 0 34%;display:flex;flex-direction:column;background:var(--fondo);min-height:0;min-width:0}
-@media (orientation:landscape){#app{flex-direction:row}#lateral{flex:0 0 32%}}
-#caja3d{position:relative;flex:1 1 auto;min-height:0;margin:10px 10px 0;border-radius:14px;background:var(--panel);overflow:hidden}
+@media (orientation:landscape){
+  #app{display:grid;grid-template-columns:minmax(0,1fr) 38%;grid-template-rows:minmax(0,1fr) auto}
+  #caja3d{grid-column:1;grid-row:1 / 3}
+  #escena{grid-column:2;grid-row:1;margin:10px 10px 0}
+  #barra{grid-column:2;grid-row:2}
+}
 #lienzo3d{position:absolute;inset:0;width:100%;height:100%}
-#titulo3d{position:absolute;left:12px;top:8px;font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--suave)}
-#resumen3d{position:absolute;right:12px;top:8px;font-size:12px;color:var(--tenue)}
+#titulo3d{display:none}
+#resumen3d{position:absolute;right:12px;bottom:12px;font-size:12px;font-weight:600;color:#F2F4F7;background:rgba(11,14,19,.75);border-radius:6px;padding:2px 7px}
+#resumen3d:empty{display:none}
 #barra{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:10px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
 .boton{min-height:52px;border-radius:12px;border:1px solid var(--borde);background:var(--panel2);color:var(--texto);font-size:13px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:4px}
 .boton svg{width:20px;height:20px}
@@ -45,12 +53,12 @@ button{font-family:inherit}
 #hudVia .radar{color:#FFD58A;font-weight:700}
 #hudVia .radar.mal{color:#FFB4AE}
 #hudVia .radar.bien{color:#9BE7B7}
-#hudSenales{left:12px;right:12px;bottom:58px;display:flex;flex-wrap:wrap;gap:6px;background:none;pointer-events:none}
+#hudSenales{left:12px;right:12px;bottom:40px;display:flex;flex-wrap:wrap;gap:6px;background:none;pointer-events:none}
 .senal{background:rgba(11,14,19,.86);border-radius:10px;padding:5px 9px;font-size:13px;font-weight:600;color:#F2F4F7;display:flex;align-items:center;gap:6px}
 .senal i{width:9px;height:9px;border-radius:50%;display:inline-block;flex-shrink:0}
-#hudCarril{left:12px;right:12px;bottom:12px;padding:9px 12px;display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600}
+#hudCarril{left:8px;right:8px;bottom:8px;padding:6px 10px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
 #hudCarril svg{flex-shrink:0}
-#aviso{position:absolute;left:50%;top:22%;transform:translateX(-50%);padding:12px 18px;border-radius:14px;font-size:20px;font-weight:800;text-align:center;display:none;max-width:90%;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+#aviso{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);padding:12px 18px;border-radius:14px;font-size:20px;font-weight:800;text-align:center;display:none;max-width:90%;box-shadow:0 6px 24px rgba(0,0,0,.5)}
 #aviso.peligro{display:block;background:var(--rojo);color:#1A0302}
 #aviso.aviso{display:block;background:var(--ambar);color:#1F1300}
 #aviso.info{display:block;background:var(--azul);color:#04121C}
@@ -91,22 +99,22 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
   <div id="escena">
     <video id="video" playsinline muted autoplay></video>
     <canvas id="capa"></canvas>
-    <div class="hud" id="hudVel"><span id="vel">--</span><span id="velUd">km/h · sin GPS</span></div>
-    <div class="hud" id="hudEstado"><span id="puntoRec"></span><span id="estado">Parado</span></div>
-    <div class="hud" id="hudLimite"><div id="limCirculo">--</div><span id="limFuente"></span></div>
-    <div class="hud" id="hudVia"><span id="viaNombre"></span><span class="sub" id="viaDatos"></span><span class="radar" id="viaRadar"></span><span class="radar" id="viaLimit"></span></div>
-    <div class="hud" id="hudSenales"></div>
     <div class="hud" id="hudCarril">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#4CC2FF" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 21 L9 3"/><path d="M19 21 L15 3"/><path d="M12 6v3"/><path d="M12 13v3"/></svg>
       <span id="txtCarril">Buscando las líneas del carril…</span>
     </div>
-    <div id="aviso" role="alert"></div>
   </div>
   <div id="lateral">
     <div id="caja3d">
       <canvas id="lienzo3d"></canvas>
       <span id="titulo3d">VISTA 3D</span>
       <span id="resumen3d"></span>
+      <div class="hud" id="hudVel"><span id="vel">--</span><span id="velUd">km/h · sin GPS</span></div>
+      <div class="hud" id="hudEstado"><span id="puntoRec"></span><span id="estado">Parado</span></div>
+      <div class="hud" id="hudLimite"><div id="limCirculo">--</div><span id="limFuente"></span></div>
+      <div class="hud" id="hudVia"><span id="viaNombre"></span><span class="sub" id="viaDatos"></span><span class="radar" id="viaRadar"></span><span class="radar" id="viaLimit"></span></div>
+      <div class="hud" id="hudSenales"></div>
+      <div id="aviso" role="alert"></div>
     </div>
     <div id="barra">
       <button class="boton" id="bAjustes" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Ajustes</button>
@@ -126,9 +134,11 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
     <button class="grande secu" id="bVideo" type="button">Probar con un vídeo</button>
     <input type="file" id="archivoVideo" accept="video/*" hidden>
     <button class="grande secu" id="bAjustesIni" type="button">Ajustes</button>
+    <button class="grande secu" id="bInstalar" type="button" hidden>📲 Poner el icono en el móvil</button>
+    <div class="nota" id="notaInstalar" hidden></div>
     <div id="estadoCarga" role="status"></div>
     <div class="nota"><b>Solo es una ayuda.</b> Las distancias son aproximadas y la app puede fallar con lluvia, de noche o con el sol de frente. No mires la pantalla mientras conduces: los avisos suenan y se dicen en voz alta.</div>
-    <div class="nota">Todo se analiza en el propio móvil: las imágenes no se envían a internet. Solo la primera vez descarga el detector (unos 5 MB); después funciona sin cobertura.</div>
+    <div class="nota">Coches, personas, animales y carriles se analizan en el propio móvil, sin enviar imágenes. Solo la IA de señales (Gemini), si la activas, manda una foto cada pocos segundos a Google. La primera vez descarga el detector (unos 11 MB); después funciona sin cobertura.</div>
   </div>
 </div>
 
@@ -139,9 +149,12 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
 
 <script>
 'use strict';
-const BUILD = 'build-20261128-10';
-const URL_TF = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js';
-const URL_COCO = 'https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js';
+const BUILD = 'build-20261129-02';
+// Detector: YOLO11n (mucho más preciso que el anterior). El modelo va en tu propio repositorio (yolo11n.onnx)
+const URL_ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+const MODELO_YOLO = 'yolo11n.onnx', TAM_YOLO = 416;
+// Clases de COCO que usa YOLO, por su número
+const COCO = {0:'person', 1:'bicycle', 2:'car', 3:'motorcycle', 5:'bus', 7:'truck', 9:'traffic light', 11:'stop sign', 16:'dog', 17:'horse', 18:'sheep', 19:'cow'};
 
 // Clases que nos interesan. h = altura real aproximada (m), an/la = ancho y largo para la vista 3D
 const CLASES = {
@@ -160,7 +173,7 @@ const CLASES = {
 };
 
 const DEF = {
-  modelo:'lite_mobilenet_v2', fps:8, umbral:50, fov:70, horizonte:45, centro:0,
+  fps:8, umbral:45, fov:70, horizonte:45, centro:0,
   avCerca:true, distSeg:10, avCarril:true, sensCarril:28, velMinCarril:55,
   avPersona:true, avArranque:true, entorno:'auto', tema:'auto', vehiculo:'turismo', avExceso:true, tolerancia:5, avRadar:true,
   mapaActivo:true, iaActiva:true, alto:4.0, ancho:2.55, largo:12, peso:26, eje:11.5, margenAlto:10, avLimitaciones:true, avAdelantar:true, geminiKey:'', iaIntervalo:4, iaModelo:'lite', vozSenales:true, avContinua:true, pitido:true, voz:true, verAnalisis:false, velSim:90
@@ -176,10 +189,11 @@ const lc = document.createElement('canvas'); const lx = lc.getContext('2d', {wil
 $('#marcaBuild').textContent = BUILD; $('#marcaBuild2').textContent = BUILD;
 
 let modelo = null, cargandoModelo = null, corriendo = false, modoVideo = false, flujo = null;
-let pistas = [], sigId = 0, ocupado = false, tDet = 0, tCarril = 0, fpsReal = 0, nDet = 0, tFps = 0;
+let pistas = [], seguidos = [], sigId = 0, ocupado = false, tDet = 0, tCarril = 0, fpsReal = 0, nDet = 0, tFps = 0;
 let carril = {L:null, R:null, off:null, salida:0, pisando:false, ultLado:0, tipoL:null, tipoR:null, cobL:null, cobR:null, LW:320, LH:180, yIni:0, pts:[]};
 let gps = {v:null, t:0, ult:null}, idGps = null, audio = null, wake = null, grabador = null, trozos = [];
 let ultimoAviso = {}, tAvisoFin = 0, paradoDesde = null;
+const registroAvisos = []; // últimos avisos dados (para revisar pruebas)
 
 /* ---------- carga del detector ---------- */
 function cargarScript(url){
@@ -192,13 +206,39 @@ function cargarScript(url){
 function cargarDetector(){
   if (cargandoModelo) return cargandoModelo;
   cargandoModelo = (async () => {
-    estadoCarga('Cargando el detector… la primera vez tarda un poco.');
-    if (!window.tf) await cargarScript(URL_TF);
-    if (!window.cocoSsd) await cargarScript(URL_COCO);
-    try { await tf.setBackend('webgl'); } catch(e) { await tf.setBackend('cpu'); }
-    await tf.ready();
-    modelo = await cocoSsd.load({base: cfg.modelo});
-    estadoCarga('Detector listo (' + (tf.getBackend ? tf.getBackend() : '?') + ').');
+    estadoCarga('Cargando el detector… la primera vez tarda un poco (unos 11 MB).');
+    if (!window.ort) await cargarScript(URL_ORT + 'ort.webgpu.min.js');
+    ort.env.wasm.wasmPaths = URL_ORT; ort.env.wasm.numThreads = 1;
+    let sesion = null, motor = '';
+    for (const ep of ('gpu' in navigator ? ['webgpu', 'wasm'] : ['wasm'])) {
+      try { sesion = await ort.InferenceSession.create(MODELO_YOLO, {executionProviders:[ep], graphOptimizationLevel:'all'}); motor = ep; break; } catch(e) {}
+    }
+    if (!sesion) throw new Error('el detector no arranca en este móvil');
+    const lienzo = document.createElement('canvas'); lienzo.width = lienzo.height = TAM_YOLO;
+    const lctx = lienzo.getContext('2d', {willReadFrequently:true});
+    const entrada = new Float32Array(3 * TAM_YOLO * TAM_YOLO), N2 = TAM_YOLO * TAM_YOLO;
+    modelo = {motor, detect: async (fuente, umbral) => {
+      const vw = fuente.videoWidth, vh = fuente.videoHeight, esc = TAM_YOLO / Math.max(vw, vh);
+      const nw = Math.round(vw * esc), nh = Math.round(vh * esc), ox = (TAM_YOLO - nw) >> 1, oy = (TAM_YOLO - nh) >> 1;
+      lctx.fillStyle = '#727272'; lctx.fillRect(0, 0, TAM_YOLO, TAM_YOLO); lctx.drawImage(fuente, ox, oy, nw, nh);
+      const d = lctx.getImageData(0, 0, TAM_YOLO, TAM_YOLO).data;
+      for (let i = 0; i < N2; i++) { entrada[i] = d[i * 4] / 255; entrada[N2 + i] = d[i * 4 + 1] / 255; entrada[2 * N2 + i] = d[i * 4 + 2] / 255; }
+      const res = await sesion.run({[sesion.inputNames[0]]:new ort.Tensor('float32', entrada, [1, 3, TAM_YOLO, TAM_YOLO])});
+      const o = res[sesion.outputNames[0]], dat = o.data, n = o.dims[2], cand = [];
+      for (let j = 0; j < n; j++) {
+        let mejor = -1, p = umbral;
+        for (const c in COCO) { const v = dat[(4 + +c) * n + j]; if (v > p) { p = v; mejor = +c; } }
+        if (mejor < 0) continue;
+        const cxb = dat[j], cyb = dat[n + j], w = dat[2 * n + j], h = dat[3 * n + j];
+        cand.push({c:mejor, score:p, bbox:[(cxb - w / 2 - ox) / esc, (cyb - h / 2 - oy) / esc, w / esc, h / esc]});
+      }
+      // quitar cajas repetidas (NMS)
+      cand.sort((a, b) => b.score - a.score);
+      const out = [];
+      for (const k of cand) if (!out.some(q => q.c === k.c && iou(q.bbox, k.bbox) > 0.45)) out.push(k);
+      return out.map(k => ({class:COCO[k.c], score:k.score, bbox:k.bbox}));
+    }};
+    estadoCarga('Detector listo (' + (motor === 'webgpu' ? 'tarjeta gráfica' : 'procesador') + ').');
     return modelo;
   })().catch(e => {
     cargandoModelo = null;
@@ -223,11 +263,12 @@ $('#bCamara').onclick = async () => {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { estadoCarga('Este navegador no deja usar la cámara.', true); return; }
   try {
     estadoCarga('Abriendo la cámara…');
-    flujo = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:1280}, height:{ideal:720}}});
+    flujo = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1080}, frameRate:{ideal:30}}});
   } catch(e) {
     estadoCarga(e.name === 'NotAllowedError' ? 'No hay permiso para la cámara. Actívalo en los ajustes del navegador.' : 'No se pudo abrir la cámara: ' + e.message, true);
     return;
   }
+  try { const pista = flujo.getVideoTracks()[0], cap = pista.getCapabilities ? pista.getCapabilities() : {}; if (cap.focusMode && cap.focusMode.includes('continuous')) await pista.applyConstraints({advanced:[{focusMode:'continuous'}]}); } catch(e) {}
   modoVideo = false;
   video.srcObject = flujo; video.removeAttribute('src');
   await video.play().catch(() => {});
@@ -245,7 +286,7 @@ $('#archivoVideo').onchange = async ev => {
 };
 function empezar(){
   $('#inicio').style.display = 'none';
-  corriendo = true; pistas = []; carril.L = carril.R = null;
+  corriendo = true; pistas = []; seguidos = []; carril.L = carril.R = null; carril.offBase = null;
   pedirPantallaEncendida();
   nubeSync();
   cargarDetector().catch(() => { $('#estado').textContent = 'Sin detector · solo carriles'; });
@@ -355,7 +396,10 @@ function posicionMapa(pos){
 async function pedirMapa(pos){
   mapa.pidiendo = true; mapa.posPet = pos; mapa.tPet = Date.now();
   const q = '[out:json][timeout:12];(way(around:40,' + pos.lat + ',' + pos.lon + ')[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"];node(around:4000,' + pos.lat + ',' + pos.lon + ')[highway=speed_camera];' +
-    (cfg.vehiculo !== 'turismo' ? 'way(around:2500,' + pos.lat + ',' + pos.lon + ')[highway][~"^(maxheight|maxweight|maxwidth|maxlength|maxaxleload|maxheight:physical)$"~"."];way(around:1500,' + pos.lat + ',' + pos.lon + ')[highway][hgv~"^(no|destination|delivery)$"];node(around:2500,' + pos.lat + ',' + pos.lon + ')[~"^(maxheight|maxweight|maxwidth)$"~"."];' : '') +
+    'way(around:2500,' + pos.lat + ',' + pos.lon + ')[highway][~"^(maxheight|maxweight|maxwidth|maxlength|maxaxleload|maxheight:physical)$"~"."];node(around:2500,' + pos.lat + ',' + pos.lon + ')[~"^(maxheight|maxweight|maxwidth)$"~"."];' +
+    (cfg.vehiculo !== 'turismo' ? 'way(around:1500,' + pos.lat + ',' + pos.lon + ')[highway][hgv~"^(no|destination|delivery)$"];' : '') +
+    // puentes (de carretera o de tren) y túneles cerca, para saber si pasas por debajo de alguno
+    'way(around:1500,' + pos.lat + ',' + pos.lon + ')[bridge][bridge!=no][~"^(highway|railway)$"~"."];way(around:1500,' + pos.lat + ',' + pos.lon + ')[tunnel][tunnel!=no][highway];' +
     ');out tags geom;' +
     'is_in(' + pos.lat + ',' + pos.lon + ')->.aa;(way(pivot.aa)[landuse~"^(residential|commercial|retail|industrial)$"];rel(pivot.aa)[landuse~"^(residential|commercial|retail|industrial)$"];);out tags;' +
     'node(around:6000,' + pos.lat + ',' + pos.lon + ')[place~"^(city|town|village|hamlet|suburb)$"];out;' +
@@ -365,9 +409,12 @@ async function pedirMapa(pos){
       const r = await fetch(url, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
-      mapa.ways = j.elements.filter(e => e.type === 'way' && e.geometry);
+      mapa.ways = j.elements.filter(e => e.type === 'way' && e.geometry && e.tags && e.tags.highway && !e.tags.railway);
       leerEntornoMapa(j.elements, pos);
       mapa.restr = j.elements.filter(e => e.tags && (e.tags['maxheight'] || e.tags['maxheight:physical'] || e.tags.maxweight || e.tags.maxwidth || e.tags.maxlength || e.tags.maxaxleload || /^(no|destination|delivery)$/.test(e.tags.hgv || '')));
+      mapa.puentes = j.elements.filter(e => e.type === 'way' && e.geometry && e.tags && e.tags.bridge && e.tags.bridge !== 'no');
+      mapa.tuneles = j.elements.filter(e => e.type === 'way' && e.geometry && e.tags && e.tags.tunnel && e.tags.tunnel !== 'no' && e.tags.highway);
+      mapa.tMapa = Date.now();
       for (const n of j.elements.filter(e => e.type === 'node' && e.tags && e.tags.highway === 'speed_camera')) mapa.radares.set(n.id, {id:n.id, lat:n.lat, lon:n.lon, max:leerVelocidad(n.tags && n.tags.maxspeed), dir:n.tags && n.tags.direction});
       mapa.estado = ''; elegirVia(gps.pos || pos); radarDelante(gps.pos || pos); limitacionesDelante(gps.pos || pos);
       break;
@@ -511,8 +558,9 @@ function describir(l){
   return d.join(', ');
 }
 function limitacionesDelante(pos){
-  mapa.limitacion = null;
-  if (cfg.vehiculo === 'turismo' || gps.rumbo == null) return;
+  mapa.limitacion = null; mapa.puente = null;
+  if (gps.rumbo == null) return;
+  puenteDelante(pos);
   const cands = [];
   for (const e of mapa.restr || []) {
     const t = e.tags;
@@ -543,17 +591,50 @@ function limitacionesDelante(pos){
     if (m.rumbo != null && difAng(gps.rumbo, m.rumbo) > 60) continue;
     cands.push({...m, nombre:m.nota || 'Punto guardado', fuente:m.fuente === 'IA' ? 'leído por la IA' : 'mis puntos', d});
   }
-  for (const c of cands) c.mal = problemas(c);
+  // en turismo no se avisa de altura ni peso (no te afectan), solo se informa
+  for (const c of cands) c.mal = cfg.vehiculo === 'turismo' ? [] : problemas(c);
   cands.sort((a, b) => (b.mal.length ? 1 : 0) - (a.mal.length ? 1 : 0) || a.d - b.d);
   const l = cands[0]; if (!l) return;
   mapa.limitacion = l;
-  if (!cfg.avLimitaciones) return;
+  if (!cfg.avLimitaciones || (cfg.vehiculo === 'turismo' && !l.mal.length)) return;
   const fase = l.d < 400 ? 2 : (l.d < 1500 ? 1 : 0);
   const k = Math.round(l.d / 300) + describir(l) + ':' + fase;
   if (!fase || mapa.avisados['lim' + describir(l) + fase]) return;
   mapa.avisados['lim' + describir(l) + fase] = 1;
   if (l.mal.length) avisar('lim' + fase, '¡No pasas! ' + l.nombre + ' a ' + Math.round(l.d / 50) * 50 + ' metros: ' + l.mal.join(', '), 'peligro', 0);
   else avisar('lim' + fase, l.nombre + ' a ' + Math.round(l.d / 50) * 50 + ' metros, ' + describir(l) + '. Pasas', 'info', 0);
+}
+// ¿Pasas por debajo de un puente (de carretera o tren) en los próximos 1,5 km? Se busca un puente que cruce tu camino.
+function puenteDelante(pos){
+  const lat0 = pos.lat * Math.PI / 180, kx = Math.cos(lat0) * 111320, ky = 110540;
+  const r = gps.rumbo * Math.PI / 180, dx = Math.sin(r), dy = Math.cos(r), L = 1500;
+  const aXY = q => [(q.lon - pos.lon) * kx, (q.lat - pos.lat) * ky];
+  let mejor = null;
+  for (const w of mapa.puentes || []) {
+    if (mapa.via && w.id === mapa.via.id) continue; // el puente por el que vas tú no cuenta
+    const g = w.geometry;
+    for (let i = 1; i < g.length; i++) {
+      const [x1, y1] = aXY(g[i - 1]), [x2, y2] = aXY(g[i]);
+      const ex = x2 - x1, ey = y2 - y1, den = dx * ey - dy * ex;
+      // tiene que cruzar tu camino (no ir en la misma dirección, que sería tu propia carretera)
+      if (Math.abs(den) < Math.hypot(ex, ey) * 0.42) continue;
+      const t = (x1 * ey - y1 * ex) / den, u = (x1 * dy - y1 * dx) / den;
+      if (t > 20 && t < L && u >= 0 && u <= 1 && (!mejor || t < mejor.d)) mejor = {d:t, w};
+    }
+  }
+  if (!mejor) return;
+  const t = mejor.w.tags;
+  // la altura libre suele estar en el tramo de tu carretera que pasa por debajo
+  let alt = leerMetros(t['maxheight:physical'] || t.maxheight);
+  for (const e of mapa.restr || []) if (alt == null && e.type === 'way' && e.geometry && mapa.via && e.id === mapa.via.id) alt = leerMetros(e.tags['maxheight:physical'] || e.tags.maxheight);
+  mapa.puente = {d:mejor.d, tren:!!t.railway, nombre:t.railway ? 'Puente de tren' : 'Paso superior' + (t.ref || t.name ? ' (' + [t.ref, t.name].filter(Boolean).join(' · ') + ')' : ''), altura:alt};
+  const fase = mejor.d < 300 ? 2 : (mejor.d < 900 ? 1 : 0), k = 'pte' + mejor.w.id + ':' + fase;
+  if (fase && cfg.avLimitaciones && !mapa.avisados[k]) {
+    mapa.avisados[k] = 1;
+    const malAlto = alt != null && cfg.vehiculo !== 'turismo' && cfg.alto > alt - cfg.margenAlto / 100;
+    if (malAlto) avisar('pte' + fase, '¡No pasas! ' + mapa.puente.nombre + ' a ' + Math.round(mejor.d / 50) * 50 + ' metros, altura ' + fmtM(alt), 'peligro', 0);
+    else if (cfg.vehiculo !== 'turismo') avisar('pte' + fase, mapa.puente.nombre + ' a ' + Math.round(mejor.d / 50) * 50 + ' metros' + (alt != null ? ', altura ' + fmtM(alt) + '. Pasas' : ', altura sin datos en el mapa'), alt == null ? 'aviso' : 'info', 0);
+  }
 }
 function nuevoPunto(datos){
   const pos = gps.pos; if (!pos) return false;
@@ -703,7 +784,7 @@ function seccionNube(){
 }
 
 /* ---------- IA (Gemini): señales, obras, carriles ---------- */
-const ia = {modelo:null, ocupado:false, tUlt:0, tOk:0, estado:'', senales:[], obras:null, carriles:null, limite:null, pausa:0, dichas:{}};
+const ia = {tipoVia:null, puente:null, modelo:null, ocupado:false, tUlt:0, tOk:0, estado:'', senales:[], obras:null, carriles:null, limite:null, pausa:0, dichas:{}};
 const iaLienzo = document.createElement('canvas'), iaCtx = iaLienzo.getContext('2d');
 const NOMBRE_VEH = {turismo:'turismo', furgoneta:'furgoneta (derivado de turismo)', camion:'camión de más de 3.500 kg', remolque:'vehículo con remolque'};
 function promptIA(){
@@ -712,7 +793,7 @@ function promptIA(){
   'Fíjate también en obras: carriles cortados, desvíos y carriles habilitados para circular en sentido contrario. ' +
   'Responde SOLO con JSON con esta forma: {"senales":[{"codigo":"R-301","texto":"Velocidad máxima 80","valor":80,"tipo":"prohibicion|obligacion|peligro|indicacion|obras|semaforo|marca_vial|panel","significado":"qué debe hacer el conductor, muy corto","aplica_a_mi":true}],' +
   '"limite_velocidad":null,"obras":{"hay":false,"descripcion":"","carriles_cortados":"ninguno|izquierdo|derecho|central|varios","carril_habilitado_sentido_contrario":false},' +
-  '"limitaciones":{"altura_maxima":null,"anchura_maxima":null,"longitud_maxima":null,"peso_maximo":null,"peso_por_eje":null,"prohibido_camiones":false,"es_puente_o_tunel":false},' +
+  '"limitaciones":{"altura_maxima":null,"anchura_maxima":null,"longitud_maxima":null,"peso_maximo":null,"peso_por_eje":null,"prohibido_camiones":false,"es_puente_o_tunel":false},"puente_o_tunel_delante":false,' +
   '"carriles":{"total_en_mi_sentido":null,"mi_carril":null,"linea_izquierda":"continua|discontinua|ninguna|desconocida","linea_derecha":"continua|discontinua|ninguna|desconocida"},"peligros":[],"tipo_via":"autovia|convencional|urbana|desconocido"}. ' +
   'En limitaciones pon los valores en metros y toneladas de las señales de altura (R-205), anchura (R-204), longitud (R-203), masa (R-201), masa por eje (R-202) o prohibido camiones (R-106) que veas, o la altura pintada en un puente o gálibo. ' +
   'mi_carril cuenta desde la izquierda empezando en 1. limite_velocidad solo si ves una señal de límite que se aplica a mi vehículo. Si algo no se ve claro, no lo pongas. No inventes.';
@@ -784,8 +865,10 @@ function procesarIA(r){
     ia.obras = {t:ahora, desc:o.descripcion || 'Obras', cortados:o.carriles_cortados || '', contrario:!!o.carril_habilitado_sentido_contrario};
     if (nuevaObra) avisar('obras', 'Obras: ' + (o.descripcion || 'precaución') + (o.carril_habilitado_sentido_contrario ? '. Carril habilitado en sentido contrario' : ''), 'aviso', 30000);
   }
+  if (/^(autovia|convencional|urbana)$/.test(r.tipo_via || '')) ia.tipoVia = {v:r.tipo_via, t:ahora};
   const c = r.carriles || {};
   if (c.total_en_mi_sentido || c.mi_carril) ia.carriles = {t:ahora, total:c.total_en_mi_sentido || null, mi:c.mi_carril || null, izq:c.linea_izquierda, der:c.linea_derecha};
+  if (r.puente_o_tunel_delante) ia.puente = {t:ahora};
   const li = r.limitaciones || {};
   const lim = {altura:num(li.altura_maxima), anchura:num(li.anchura_maxima), largo:num(li.longitud_maxima), peso:num(li.peso_maximo), eje:num(li.peso_por_eje), sinCamiones:!!li.prohibido_camiones};
   if (lim.altura != null || lim.anchura != null || lim.largo != null || lim.peso != null || lim.eje != null || lim.sinCamiones) {
@@ -816,14 +899,16 @@ function bucle(t){
   if (t - tCarril > 66) { tCarril = t; detectarCarriles(); }
   if (modelo && !ocupado && t - tDet > 1000 / cfg.fps) {
     tDet = t; ocupado = true;
-    modelo.detect(video, 20, cfg.umbral / 100).then(r => { actualizarPistas(r, performance.now()); nDet++; ocupado = false; }).catch(() => { ocupado = false; });
+    modelo.detect(video, cfg.umbral / 100).then(r => { actualizarPistas(r, performance.now()); nDet++; ocupado = false; }).catch(() => { ocupado = false; });
   }
   actualizarTema(performance.now());
   if (t - tFps > 1000) { fpsReal = nDet * 1000 / (t - tFps); nDet = 0; tFps = t; }
   if (cfg.iaActiva && cfg.geminiKey && !ia.ocupado && t - ia.tUlt > cfg.iaIntervalo * 1000 && performance.now() > ia.pausa && navigator.onLine !== false) analizarIA();
   const ahora = performance.now();
-  for (const p of pistas) if (ahora - p.visto >= 800) comprobarAdelantado(p, ahora);
-  pistas = pistas.filter(p => ahora - p.visto < 800);
+  for (const p of seguidos) if (ahora - p.visto >= 1200 && p.hits >= 3) comprobarAdelantado(p, ahora);
+  seguidos = seguidos.filter(p => ahora - p.visto < 1200);
+  // Solo cuenta lo que se ha visto varias veces seguidas (evita detecciones falsas sueltas)
+  pistas = seguidos.filter(p => p.hits >= 2 && ahora - p.visto < 900);
   evaluarAvisos(ahora);
   dibujar(ahora);
   dibujar3D();
@@ -839,56 +924,112 @@ function ajustarLienzos(){
 }
 function rectVideo(){
   const vw = video.videoWidth, vh = video.videoHeight, cw = capa.clientWidth, ch = capa.clientHeight;
-  const s = Math.min(cw / vw, ch / vh);
+  const s = Math.max(cw / vw, ch / vh); // la imagen llena el recuadro (object-fit: cover)
   return {s, ox:(cw - vw * s) / 2, oy:(ch - vh * s) / 2, vw, vh};
 }
 
 /* ---------- carriles ---------- */
+// Dónde acaba el cielo (horizonte) y dónde empieza tu salpicadero o capó, mirando la imagen.
+// Se acumula en el tiempo: lo que va pegado al coche (salpicadero) no se mueve, la carretera sí.
+function estimarEscena(px, LW, LH){
+  const x0 = Math.round(LW * 0.2), x1 = Math.round(LW * 0.8);
+  const NB = 6;
+  if (!carril.perfil || carril.perfil.tex.length !== LH) carril.perfil = {tex:new Float32Array(LH), bor:new Float32Array(LH * NB), n:0};
+  const P = carril.perfil;
+  const L = (x, y) => { const i = (y * LW + x) * 4; return 0.3 * px[i] + 0.59 * px[i+1] + 0.11 * px[i+2]; };
+  // Solo se aprende cuando la imagen se mueve (vas circulando). Parado, todo está quieto y se confundiría
+  const muestra = new Float32Array(64); let mov = 0;
+  for (let k = 0; k < 64; k++) { const x = Math.round(LW * (0.1 + (k % 8) * 0.1)), y = Math.round(LH * (0.45 + Math.floor(k / 8) * 0.06)); muestra[k] = L(x, Math.min(LH - 1, y)); }
+  if (P.ant) for (let k = 0; k < 64; k++) mov += Math.abs(muestra[k] - P.ant[k]);
+  P.ant = muestra;
+  const seMueve = mov / 64 > 4;
+  if (P.n > 0 && !seMueve) return {hz:P.hz, capo:P.capo};
+  const a = P.n < 10 ? 0.3 : 0.06; P.n++;
+  for (let y = 2; y < LH - 2; y++) {
+    let t = 0, n = 0;
+    for (let x = x0; x < x1; x += 2) { t += Math.abs(L(x + 2, y) - L(x, y)); n++; }
+    P.tex[y] = P.tex[y] * (1 - a) + (t / n) * a;   // textura horizontal (el cielo es liso)
+    // borde claro arriba / oscuro abajo (el salpicadero), por franjas porque suele ser curvo
+    for (let f = 0; f < NB; f++) {
+      let bb = 0, m = 0;
+      for (let x = Math.round(LW * (0.1 + f * 0.8 / NB)); x < LW * (0.1 + (f + 1) * 0.8 / NB); x += 2) { bb += L(x, y - 2) - L(x, y + 2); m++; }
+      P.bor[y * NB + f] = P.bor[y * NB + f] * (1 - a) + (bb / m) * a;
+    }
+  }
+  // Horizonte: primera fila con textura claramente mayor que la del cielo
+  let cielo = 0, nc = 0; for (let y = Math.round(LH * 0.04); y < LH * 0.14; y++) { cielo += P.tex[y]; nc++; }
+  cielo = cielo / nc;
+  let hz = null;
+  for (let y = Math.round(LH * 0.15); y < LH * 0.8; y++) if (P.tex[y] > Math.max(3, cielo * 2.5) && P.tex[y + 1] > Math.max(3, cielo * 2.5)) { hz = y; break; }
+  // Salpicadero: el borde horizontal más fuerte y fijo en la parte baja de la imagen
+  const hzr = hz != null ? hz : LH * 0.4, desde = Math.round(hzr + (LH - hzr) * 0.3);
+  const capos = [];
+  for (let f = 0; f < NB; f++) {
+    let cy = null, mx = 0;
+    for (let y = desde; y < LH - 3; y++) if (P.bor[y * NB + f] > mx) { mx = P.bor[y * NB + f]; cy = y; }
+    if (mx >= 12) capos.push(cy);
+  }
+  // Se usa la parte más alta del salpicadero que se ve (a partir de 2 franjas que coincidan)
+  capos.sort((x, y) => x - y);
+  let capo = capos.length >= 2 ? capos[Math.min(1, capos.length - 1)] : null;
+  // y por debajo tiene que ser más oscuro que la carretera (salpicadero o capó)
+  if (capo != null) {
+    let arr = 0, aba = 0, n = 0;
+    for (let x = Math.round(LW * 0.25); x < LW * 0.75; x += 4) { arr += L(x, Math.max(0, capo - Math.round(LH * 0.03))); aba += L(x, Math.min(LH - 1, capo + Math.round(LH * 0.03))); n++; }
+    if (aba / n > arr / n * 0.8) capo = null;
+  }
+  P.hz = hz; P.capo = capo;
+  return {hz, capo};
+}
 function detectarCarriles(){
   const LW = 320, LH = Math.max(90, Math.round(320 * video.videoHeight / video.videoWidth));
-  if (lc.width !== LW || lc.height !== LH) { lc.width = LW; lc.height = LH; carril.hz = null; carril.vx = null; }
+  if (lc.width !== LW || lc.height !== LH) { lc.width = LW; lc.height = LH; carril.hz = null; carril.vx = null; carril.hzImg = null; carril.capo = null; carril.nCapo = 0; carril.perfil = null; }
   lx.drawImage(video, 0, 0, LW, LH);
   const px = lx.getImageData(0, 0, LW, LH).data;
   const cx = LW / 2 + cfg.centro / 100 * LW;
-  // Horizonte: empieza en el del ajuste y se corrige solo con el punto donde se juntan las dos líneas
-  if (carril.hzCfg !== cfg.horizonte) { carril.hzCfg = cfg.horizonte; carril.hz = null; carril.vx = null; }
-  const yH = Math.round(carril.hz != null ? carril.hz : LH * cfg.horizonte / 100);
+  // Horizonte y salpicadero, suavizados para que no bailen
+  const esc = estimarEscena(px, LW, LH);
+  if (esc.hz != null) carril.hzImg = carril.hzImg == null ? esc.hz : carril.hzImg * 0.85 + esc.hz * 0.15;
+  // si en un momento no se ve claro el salpicadero, se mantiene el que ya se conocía
+  if (esc.capo != null) { carril.capo = carril.capo == null ? esc.capo : carril.capo * 0.85 + esc.capo * 0.15; carril.nCapo = (carril.nCapo || 0) + 1; }
+  else if (carril.capo == null) carril.capo = LH;
+  // El horizonte: donde se juntan tus dos líneas; si aún no lo sabe, donde acaba el cielo; si no, el ajuste
+  // (el del cielo se mide en cada imagen y no se desvía; el de las líneas solo se usa si no hay cielo claro, de noche)
+  const hzBase = carril.hzImg != null ? carril.hzImg : (carril.hz != null ? carril.hz : LH * cfg.horizonte / 100);
+  const yH = Math.round(hzBase);
   const vx = carril.vx != null ? carril.vx : cx;
   carril.yHz = yH;
-  const y0 = Math.min(LH - 4, yH + Math.round(LH * 0.07)), y1 = Math.round(LH * 0.95);
-  carril.LW = LW; carril.LH = LH; carril.yIni = y0;
+  const yFin = Math.min(LH - 2, Math.round(carril.capo - LH * 0.015));
+  const y0 = Math.min(yFin - 4, yH + Math.round((yFin - yH) * 0.08)), y1 = yFin;
+  carril.LW = LW; carril.LH = LH; carril.yIni = y0; carril.yFin = y1;
   const lum = new Float32Array(LW), sat = new Float32Array(LW), ama = new Uint8Array(LW), ptsL = [], ptsR = [];
-  // Asfalto = gris (poco color) y no tan claro como el cielo
-  const asfalto = x => sat[x] < 48 && lum[x] < 205;
   // Lo que hay dentro de un coche, camión o persona detectados no es pintura del suelo
   const kv = LW / video.videoWidth, cajas = pistas.map(p => [p.box[0] * kv, p.box[1] * kv, (p.box[0] + p.box[2]) * kv, (p.box[1] + p.box[3]) * kv]);
   const enCaja = (x, y) => cajas.some(c => x >= c[0] && x <= c[2] && y >= c[1] && y <= c[3]);
+  const prof = Math.max(8, y1 - yH);
   for (let y = y0; y < y1; y += 2) {
-    const f = (y - yH) / (LH - yH);
-    const k = Math.max(2, Math.round(2 + f * 9));
-    let suma = 0;
+    const f = (y - yH) / prof;
+    const k = Math.max(2, Math.round(2 + f * 10));
     for (let x = 0; x < LW; x++) {
       const i = (y * LW + x) * 4, r = px[i], g = px[i+1], b = px[i+2];
-      const l = 0.3 * r + 0.59 * g + 0.11 * b; lum[x] = l; suma += l;
+      lum[x] = 0.3 * r + 0.59 * g + 0.11 * b;
       sat[x] = Math.max(r, g, b) - Math.min(r, g, b);
       ama[x] = r > 120 && g > 95 && b < g - 35 ? 1 : 0;
     }
-    const media = suma / LW, mitad = LW * (0.1 + 0.85 * f);
-    const xa = Math.max(k, Math.floor(LW / 2 - mitad)), xb = Math.min(LW - k - 1, Math.ceil(LW / 2 + mitad));
-    // Separación izquierda/derecha: la recta que va del punto de fuga al centro de tu vehículo
-    const xd = vx + (cx - vx) * f;
+    const xd = vx + (cx - vx) * Math.min(1, (y - yH) / Math.max(8, LH - yH));
     let racha = false, ini = 0;
-    for (let x = xa; x <= xb + 1; x++) {
-      const c = lum[x];
-      const ok = x <= xb && (c - Math.max(lum[x-k], lum[x+k]) > 20) && c > media + 12
-        && (sat[x] < 60 || ama[x]) && asfalto(x - k) && asfalto(x + k);
+    for (let x = k; x <= LW - k; x++) {
+      const c = lum[x], a = lum[x - k], d = lum[x + k];
+      // Pintura: más clara que el asfalto de los dos lados (gris) y sin mucho color, o amarilla
+      const ok = x < LW - k && c - Math.max(a, d) > Math.max(10, c * 0.07) && Math.abs(a - d) < Math.max(18, c * 0.16)
+        && (sat[x] < 60 || ama[x]) && sat[x - k] < 50 && sat[x + k] < 50;
       if (ok && !racha) { racha = true; ini = x; }
       else if (!ok && racha) { racha = false; if (x - ini <= 2 * k + 2) { const m = (ini + x - 1) / 2; if (!enCaja(m, y)) (m < xd ? ptsL : ptsR).push([m, y]); } }
     }
   }
   carril.pts = cfg.verAnalisis ? ptsL.concat(ptsR) : [];
   let vv = 0, nn = 0;
-  for (let y = yH + 2; y < LH; y += 4) for (const x0 of [0, Math.floor(LW * 0.8)]) for (let x = x0; x < x0 + LW * 0.2; x += 4) {
+  for (let y = yH + 2; y < y1; y += 4) for (const x0 of [0, Math.floor(LW * 0.8)]) for (let x = x0; x < x0 + LW * 0.2; x += 4) {
     const i = (y * LW + x) * 4; nn++; if (px[i+1] > px[i] + 8 && px[i+1] > px[i+2] + 4) vv++;
   }
   if (nn) entorno.verde = entorno.verde * 0.92 + (vv / nn) * 0.08;
@@ -899,17 +1040,19 @@ function detectarCarriles(){
   // Las dos líneas de un carril se juntan a lo lejos, cerca del horizonte. Si no, una de las dos es otra cosa
   if (nL && nR) {
     const yi = (nR.b - nL.b) / (nL.a - nR.a), xi = nL.a * yi + nL.b;
-    const ancho = (nR.a * LH + nR.b) - (nL.a * LH + nL.b);
-    const ok = isFinite(yi) && yi > LH * 0.12 && yi < LH * 0.78 && xi > -LW * 0.2 && xi < LW * 1.2 && ancho > LW * 0.2 && ancho < LW * 1.6;
+    const ancho = (nR.a * y1 + nR.b) - (nL.a * y1 + nL.b);
+    const ok = isFinite(yi) && Math.abs(yi - yH) < LH * 0.12 && xi > -LW * 0.2 && xi < LW * 1.2 && ancho > LW * 0.2 && ancho < LW * 1.6;
     if (!ok) { if (nL.n >= nR.n) nR = null; else nL = null; }
     else {
-      const yLim = Math.max(LH * 0.2, Math.min(LH * 0.72, yi));
+      const yLim = Math.max(LH * 0.2, Math.min(LH * 0.75, yi));
       carril.hz = carril.hz == null ? yLim : carril.hz * 0.9 + yLim * 0.1;
       carril.vx = carril.vx == null ? xi : carril.vx * 0.9 + xi * 0.1;
     }
   }
   carril.L = suavizarLinea(carril.L, nL);
   carril.R = suavizarLinea(carril.R, nR);
+  // Si pierde las dos líneas un rato, se olvida del horizonte calculado y vuelve a buscarlo
+  if (!carril.L && !carril.R) { carril.hz = null; carril.vx = null; }
   // ¿Línea continua o discontinua? Se mira qué parte de la línea tiene pintura
   for (const [lado, ln, pts] of [['L', carril.L, ptsL], ['R', carril.R, ptsR]]) {
     if (!ln || ln.conf < 0.3) { carril['tipo' + lado] = null; carril['cob' + lado] = null; continue; }
@@ -921,16 +1064,30 @@ function detectarCarriles(){
   }
   carril.off = null;
   if (carril.L && carril.R && carril.L.conf > 0.3 && carril.R.conf > 0.3) {
-    const xl = carril.L.a * LH + carril.L.b, xr = carril.R.a * LH + carril.R.b, ancho = xr - xl;
-    if (ancho > LW * 0.25) carril.off = (cx - (xl + xr) / 2) / ancho;
+    const xl = carril.L.a * y1 + carril.L.b, xr = carril.R.a * y1 + carril.R.b, ancho = xr - xl;
+    // solo si las líneas forman de verdad tu carril: anchas abajo y una a cada lado de tu vehículo
+    if (ancho > LW * 0.3 && xl < cx + ancho * 0.15 && xr > cx - ancho * 0.15) carril.off = (cx - (xl + xr) / 2) / ancho;
   }
+  // Salida de carril: solo con las dos líneas bien seguidas, comparando con tu posición normal en el carril
+  // (así no avisa porque el móvil esté algo descentrado), y solo si dura un momento (no por un fallo suelto)
   const lim = cfg.sensCarril / 100;
-  let salida = carril.off == null ? 0 : (carril.off > lim ? 1 : (carril.off < -lim ? -1 : 0));
+  const estable = carril.L && carril.R && carril.L.conf >= 0.7 && carril.R.conf >= 0.7;
+  let cand = 0;
+  if (estable && carril.off != null) {
+    if (carril.offBase == null) carril.offBase = Math.max(-0.25, Math.min(0.25, carril.off));
+    const dev = carril.off - carril.offBase;
+    if (Math.abs(dev) < lim * 0.6) carril.offBase = Math.max(-0.25, Math.min(0.25, carril.offBase * 0.99 + carril.off * 0.01));
+    cand = dev > lim ? 1 : (dev < -lim ? -1 : 0);
+  }
   // ¿Hay una línea justo debajo del centro de tu vehículo? Entonces la estás pisando
   let debajo = 0;
-  for (const q of ptsL.concat(ptsR)) if (q[1] > LH * 0.72 && Math.abs(q[0] - cx) < LW * 0.06) debajo++;
-  carril.pisando = debajo >= 8;
-  if (carril.pisando) salida = salida || carril.ultLado || 1;
+  for (const q of ptsL.concat(ptsR)) if (q[1] > yH + (y1 - yH) * 0.7 && Math.abs(q[0] - cx) < LW * 0.05) debajo++;
+  const pisaAhora = estable && carril.off != null && debajo >= 6;
+  carril.nPisa = pisaAhora ? (carril.nPisa || 0) + 1 : 0;
+  carril.pisando = carril.nPisa >= 5;
+  if (carril.pisando && !cand) cand = carril.ultLado || 1;
+  if (cand && cand === carril.candSal) carril.nSal++; else { carril.candSal = cand; carril.nSal = cand ? 1 : 0; }
+  const salida = carril.nSal >= 6 ? cand : 0;
   if (salida) carril.ultLado = salida;
   carril.salida = salida;
 }
@@ -938,7 +1095,7 @@ function ransac(p, signo, yH, cx){
   // Busca líneas candidatas y se queda con la más cercana al centro (las de tu carril),
   // no con la más larga (que suele ser el borde continuo de la carretera)
   if (p.length < 10) return null;
-  const LW = carril.LW, yB = carril.LH;
+  const LW = carril.LW, yB = carril.yFin || carril.LH;
   const cands = []; let maxN = 0;
   for (let it = 0; it < 150; it++) {
     const p1 = p[(Math.random() * p.length) | 0], p2 = p[(Math.random() * p.length) | 0];
@@ -950,6 +1107,8 @@ function ransac(p, signo, yH, cx){
     const xB = a * yB + b, xH = a * yH + b;
     if (signo < 0 ? xB > cx + LW * 0.05 : xB < cx - LW * 0.05) continue;
     if (xH < -LW * 0.3 || xH > LW * 1.3) continue;
+    // si ya se sabe dónde se juntan las líneas a lo lejos, la recta tiene que ir hacia ese punto
+    if (carril.vx != null && Math.abs(a * yH + b - carril.vx) > LW * 0.12) continue;
     let n = 0;
     for (const q of p) if (Math.abs(a * q[1] + b - q[0]) < 3) n++;
     if (n >= 10) { cands.push([a, b, n]); if (n > maxN) maxN = n; }
@@ -991,7 +1150,7 @@ function suavizarLinea(vieja, nueva){
 }
 
 /* ---------- vehículos y personas ---------- */
-function focal(){ return (video.videoWidth / 2) / Math.tan(cfg.fov * Math.PI / 360); }
+function focal(){ return (Math.max(video.videoWidth, video.videoHeight) / 2) / Math.tan(cfg.fov * Math.PI / 360); }
 function distancia(cls, box){
   const c = CLASES[cls]; if (!c || !c.h || box[3] < 4) return null;
   return Math.max(1, Math.min(150, c.h * focal() / box[3]));
@@ -1002,11 +1161,23 @@ function iou(a, b){
   return i / (a[2] * a[3] + b[2] * b[3] - i || 1);
 }
 function actualizarPistas(dets, ahora){
-  const nuevos = dets.filter(d => CLASES[d.class]);
-  for (const p of pistas) p.usada = false;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const capoV = carril.capo != null && carril.LH && carril.nCapo >= 20 ? carril.capo * vh / carril.LH : vh;
+  const nuevos = [];
+  for (const d of dets) {
+    if (!CLASES[d.class]) continue;
+    const [x, y, w, h] = d.bbox;
+    // Tu propio coche (salpicadero o capó): caja enorme pegada abajo, o casi toda por debajo del salpicadero
+    if (w > vw * 0.5 && y + h > vh * 0.88) continue;
+    if (y + h * 0.35 > capoV) continue;
+    // Un "perro" o "vaca" mucho más alto que ancho es casi seguro una persona
+    if (CLASES[d.class].ani && h > w * 1.4) d.class = 'person';
+    nuevos.push(d);
+  }
+  for (const p of seguidos) p.usada = false;
   for (const n of nuevos) {
     let mejor = null, m = 0.25;
-    for (const p of pistas) {
+    for (const p of seguidos) {
       if (p.usada) continue;
       if (p.cls !== n.class && !(CLASES[p.cls].veh && CLASES[n.class].veh)) continue;
       const v = iou(p.box, n.bbox); if (v > m) { m = v; mejor = p; }
@@ -1017,14 +1188,17 @@ function actualizarPistas(dets, ahora){
       if (d != null && mejor.d != null && dt > 0.02) { const vc = (mejor.d - d) / dt; mejor.vc = mejor.vc * 0.7 + Math.max(-30, Math.min(30, vc)) * 0.3; }
       mejor.d = d == null ? null : (mejor.d == null ? d : mejor.d * 0.6 + d * 0.4);
       mejor.box = mejor.box.map((v, i) => v * 0.4 + n.bbox[i] * 0.6);
-      Object.assign(mejor, {cls:n.class, score:n.score, t:ahora, visto:ahora, usada:true});
+      // la clase se decide por mayoría de lo visto, no por la última detección
+      mejor.votos[n.class] = (mejor.votos[n.class] || 0) + n.score;
+      const cls = Object.keys(mejor.votos).sort((a, b) => mejor.votos[b] - mejor.votos[a])[0];
+      Object.assign(mejor, {cls, score:n.score, t:ahora, visto:ahora, usada:true, hits:mejor.hits + 1});
     } else {
-      pistas.push({id:++sigId, cls:n.class, box:n.bbox.slice(), score:n.score, d, vc:0, t:ahora, visto:ahora, usada:true, base:null});
+      seguidos.push({id:++sigId, cls:n.class, box:n.bbox.slice(), score:n.score, d, vc:0, t:ahora, visto:ahora, usada:true, base:null, hits:1, votos:{[n.class]:n.score}});
     }
   }
   if (nuevos.some(n => n.class === 'person' || n.class === 'traffic light' || n.class === 'stop sign')) entorno.ultUrbano = ahora;
-  const f = focal(), cxv = video.videoWidth / 2 + cfg.centro / 100 * video.videoWidth;
-  for (const p of pistas) {
+  const f = focal(), cxv = vw / 2 + cfg.centro / 100 * vw;
+  for (const p of seguidos) {
     p.lat = p.d == null ? null : ((p.box[0] + p.box[2] / 2) - cxv) * p.d / f;
     p.enCarril = enMiCarril(p);
   }
@@ -1110,6 +1284,7 @@ function avisar(tipo, texto, nivel, espera){
   const ahora = performance.now();
   if (ultimoAviso[tipo] && ahora - ultimoAviso[tipo] < (espera == null ? 5000 : espera)) return;
   ultimoAviso[tipo] = ahora;
+  registroAvisos.push({t:modoVideo ? +video.currentTime.toFixed(1) : new Date().toLocaleTimeString('es-ES'), texto}); if (registroAvisos.length > 50) registroAvisos.shift();
   const a = $('#aviso'); a.textContent = texto; a.className = nivel; tAvisoFin = ahora + 2600;
   pitido(nivel);
   hablar(texto, nivel !== 'info');
@@ -1149,7 +1324,7 @@ function dibujar(ahora){
   const {L, R} = carril;
   const colCarril = carril.salida ? '#F5A524' : '#4CC2FF';
   // Cada línea se pinta solo en el tramo de carretera donde se ha visto la pintura
-  const tramo = ln => [Math.max(carril.yIni, ln.yTop != null ? ln.yTop : carril.yIni), Math.min(carril.LH, ln.yBot != null ? ln.yBot : carril.LH)];
+  const tramo = ln => [Math.max(carril.yIni, ln.yTop != null ? ln.yTop : carril.yIni), carril.yFin || carril.LH];
   if (L && R && L.conf > 0.3 && R.conf > 0.3) {
     const [tL, bL] = tramo(L), [tR, bR] = tramo(R), yA = Math.max(tL, tR), yB = Math.max(bL, bR);
     const p = [aP(L.a * yA + L.b, yA), aP(R.a * yA + R.b, yA), aP(R.a * yB + R.b, yB), aP(L.a * yB + L.b, yB)];
@@ -1181,6 +1356,7 @@ function pintarHud(ahora){
   const n = pistas.length;
   let est = modelo ? 'Detectando · ' + fpsReal.toFixed(0) + ' fps' : (cargandoModelo ? 'Cargando detector…' : 'Sin detector · solo carriles');
   if (cfg.iaActiva && cfg.geminiKey) est += ' · ' + (ia.estado || 'IA…');
+  else if (cfg.iaActiva) est += ' · Señales: falta la clave de Gemini (Ajustes)';
   if (grabador && grabador.state === 'recording') est = 'Grabando · ' + est;
   $('#estado').textContent = est;
   let tc;
@@ -1196,14 +1372,20 @@ function pintarHud(ahora){
   if (lim) { hl.style.display = 'flex'; $('#limCirculo').textContent = lim.v; $('#limFuente').textContent = lim.fuente; hl.classList.toggle('exceso', v != null && v > lim.v + cfg.tolerancia); }
   else hl.style.display = 'none';
   const hv = $('#hudVia'), via = mapa.via;
-  if (via || mapa.estado || mapa.radar || mapa.limitacion) {
+  // sin mapa (vídeo grabado, sin GPS o sin cobertura), el tipo de vía lo dice la IA si lo ve claro
+  const viaIA = !via && ia.tipoVia && ahora - ia.tipoVia.t < 60000 ? ia.tipoVia.v : null;
+  const sinGps = modoVideo ? 'Vídeo grabado: sin GPS no hay mapa (vía, radares, puentes)' : (!gps.pos && cfg.mapaActivo ? 'Esperando al GPS…' : '');
+  if (via || viaIA || mapa.estado || sinGps || mapa.radar || mapa.limitacion || mapa.puente) {
     hv.style.display = 'flex';
-    $('#viaNombre').textContent = via ? via.nombre : (mapa.estado || '');
+    $('#viaNombre').textContent = via ? via.nombre : (viaIA ? NOMBRE_TIPO[viaIA] + ' (según la IA)' : (mapa.estado || sinGps));
     const datos = [];
     if (via) { datos.push(NOMBRE_TIPO[via.tipo]); if (via.porSentido) datos.push(via.porSentido + (via.porSentido === 1 ? ' carril' : ' carriles') + (via.oneway ? '' : ' por sentido')); }
+    else if (viaIA && ia.carriles && ia.carriles.total) datos.push(ia.carriles.total + (ia.carriles.total === 1 ? ' carril' : ' carriles') + ' en tu sentido');
+    if (viaIA && sinGps) datos.push(sinGps);
     $('#viaDatos').textContent = datos.join(' · ');
-    const lm = mapa.limitacion, el = $('#viaLimit');
-    el.textContent = lm ? lm.nombre + ' a ' + Math.round(lm.d / 10) * 10 + ' m · ' + describir(lm) + (lm.mal.length ? ' · NO PASAS' : ' · pasas') : '';
+    const lm = mapa.limitacion, el = $('#viaLimit'), pt = mapa.puente;
+    el.textContent = lm ? lm.nombre + ' a ' + Math.round(lm.d / 10) * 10 + ' m · ' + describir(lm) + (cfg.vehiculo === 'turismo' ? '' : (lm.mal.length ? ' · NO PASAS' : ' · pasas'))
+      : (pt ? pt.nombre + ' a ' + Math.round(pt.d / 10) * 10 + ' m' + (pt.altura != null ? ' · altura ' + fmtM(pt.altura) : ' · altura sin datos') : '');
     el.className = 'radar ' + (lm ? (lm.mal.length ? 'mal' : 'bien') : '');
     $('#viaRadar').textContent = mapa.radar ? 'Radar a ' + Math.round(mapa.radar.d / 10) * 10 + ' m' + (mapa.radar.max ? ' · ' + mapa.radar.max : '') : '';
   } else hv.style.display = 'none';
@@ -1245,10 +1427,11 @@ function actualizarEntorno(ahora){
   else if (ahora - entorno.tCand > 3000) { entorno.modo = m; entorno.cand = null; }
 }
 function camara3D(W, H){
-  const alto = H / W > 0.9;
-  const cam = {x:0, y:alto ? 4.6 : 3.8, z:alto ? -12 : -10.5}, mira = 24;
+  const alto = H / W > 0.9, muyAlto = H / W > 1.1;
+  // pantalla alta (3D grande en vertical): cámara virtual más cerca, para que tu coche quede abajo y se vea más carretera
+  const cam = {x:0, y:muyAlto ? 5 : (alto ? 4.6 : 3.8), z:muyAlto ? -10 : (alto ? -12 : -10.5)}, mira = muyAlto ? 15 : 24;
   const pitch = Math.atan2(cam.y, mira - cam.z), cp = Math.cos(pitch), sp = Math.sin(pitch);
-  const f = Math.min(W * 0.72, H * 1.25), cx = W / 2, cy = H * (alto ? 0.3 : 0.36);
+  const f = muyAlto ? Math.min(W * 1.1, H * 0.95) : Math.min(W * 0.72, H * 1.25), cx = W / 2, cy = H * (muyAlto ? 0.32 : (alto ? 0.3 : 0.36));
   const P = (x, y, z) => {
     const X = x - cam.x, Y = y - cam.y, Z = z - cam.z;
     const zc = Z * cp - Y * sp, yc = Y * cp + Z * sp;
@@ -1538,6 +1721,16 @@ function dibujar3D(){
     }
   }
   // puente o gálibo delante
+  const pt = mapa.puente;
+  if (pt && pt.d < 160 && !(mapa.limitacion && mapa.limitacion.altura != null && mapa.limitacion.d < 160)) {
+    const z = pt.d, hP = pt.altura != null ? pt.altura : 5.5;
+    cosas.push({z:z + 8, d: () => {
+      for (const xp of [xI - 0.8, xD + 0.2]) bloque(P, xp - desp, xp + 0.6 - desp, 0, hP, z, z + 8, '#4A5566');
+      bloque(P, xI - 0.8 - desp, xD + 0.8 - desp, hP, hP + 1.2, z, z + 8, '#56657A');
+      const q = P(0, hP + 1.7, z);
+      if (q) chips.push({x:q[0], y:q[1], txt:pt.nombre + (pt.altura != null ? ' · ' + fmtM(pt.altura) : ''), col:'#5BD48A', pri:-1});
+    }});
+  }
   const lm = mapa.limitacion;
   if (lm && lm.altura != null && lm.d < 160) {
     const z = lm.d, hP = lm.altura, colP = lm.mal.length ? '#B4443C' : '#56657A';
@@ -1624,7 +1817,8 @@ $('#bGrabar').onclick = () => {
   if (modoVideo || !flujo) { avisar('grabar', 'Solo se puede grabar con la cámara', 'info'); return; }
   if (grabador && grabador.state === 'recording') { grabador.stop(); return; }
   try {
-    const tipos = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4'];
+    // MP4 primero (se ve en cualquier móvil, ordenador o WhatsApp); WebM solo si el móvil no sabe grabar MP4
+    const tipos = ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
     const tipo = tipos.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
     grabador = new MediaRecorder(flujo, tipo ? {mimeType:tipo} : undefined); trozos = [];
     grabador.ondataavailable = e => { if (e.data.size) trozos.push(e.data); };
@@ -1637,6 +1831,7 @@ $('#bGrabar').onclick = () => {
       document.body.appendChild(a); a.click(); a.remove();
     };
     grabador.start(1000);
+    if (!/mp4/.test(grabador.mimeType || tipo)) avisar('grabar', 'Este móvil solo sabe grabar en formato WebM, no en MP4. Actualiza Chrome', 'info');
     $('#bGrabar').classList.add('activo'); $('#txtGrabar').textContent = 'Parar grab.'; $('#puntoRec').style.display = 'inline-block';
   } catch(e) { avisar('grabar', 'Este móvil no deja grabar', 'info'); }
 };
@@ -1681,12 +1876,11 @@ const AJUSTES = [
   {id:'entorno', t:'Paisaje alrededor', d:'Automático según el mapa de donde estés', op:[['auto', 'Automático'], ['autovia', 'Autovía'], ['ciudad', 'Ciudad'], ['pueblo', 'Pueblo'], ['campo', 'Campo']]},
   {id:'tema', t:'Modo día / noche', d:'Automático según la salida y puesta del sol donde estés', op:[['auto', 'Automático'], ['dia', 'Siempre día'], ['noche', 'Siempre noche']]},
   {sec:'CÁMARA Y COLOCACIÓN'},
-  {id:'horizonte', t:'Altura del horizonte', d:'Dónde se junta la carretera con el cielo en la imagen', r:[25, 70, 1], fmt:v => v + ' %'},
+  {id:'horizonte', t:'Altura del horizonte', d:'La app lo busca sola en la imagen; esto solo se usa si no lo encuentra (por ejemplo, de noche)', r:[25, 70, 1], fmt:v => v + ' %'},
   {id:'centro', t:'Centro de tu vehículo', d:'Si el móvil no está en el centro del parabrisas', r:[-25, 25, 1], fmt:v => v === 0 ? 'Centrado' : (v > 0 ? v + ' % a la derecha' : -v + ' % a la izquierda')},
   {id:'fov', t:'Ángulo de la cámara', d:'Para calcular las distancias', r:[50, 110, 1], fmt:v => v + '°'},
   {id:'verAnalisis', t:'Ver lo que analiza', d:'Enseña el horizonte y los puntos de las líneas que encuentra'},
   {sec:'DETECTOR'},
-  {id:'modelo', t:'Detector', op:[['lite_mobilenet_v2', 'Rápido (recomendado)'], ['mobilenet_v2', 'Más preciso, más lento']]},
   {id:'fps', t:'Análisis por segundo', d:'Menos = el móvil se calienta menos', r:[2, 20, 1], fmt:v => v + ' por segundo'},
   {id:'umbral', t:'Seguridad mínima para marcar', r:[30, 80, 5], fmt:v => v + ' %'},
   {sec:'PRUEBAS CON VÍDEO'},
@@ -1726,7 +1920,7 @@ function pintarAjustes(){
       const sel = document.createElement('select'); sel.id = idc;
       for (const [v, t] of a.op) { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); }
       sel.value = cfg[a.id];
-      sel.onchange = () => { cfg[a.id] = sel.value; guardarCfg(); if (a.id === 'modelo') { modelo = null; cargandoModelo = null; if (corriendo) cargarDetector().catch(() => {}); } if (a.id === 'iaModelo') ia.modelo = null; if (a.id === 'tema') actualizarTema(performance.now(), true); if (a.id === 'vehiculo') { cfg._vehTs = new Date().toISOString(); guardarCfg(); nubeProgramar(); if (mapa.ways && gps.pos) elegirVia(gps.pos); } };
+      sel.onchange = () => { cfg[a.id] = sel.value; guardarCfg(); if (a.id === 'iaModelo') ia.modelo = null; if (a.id === 'tema') actualizarTema(performance.now(), true); if (a.id === 'vehiculo') { cfg._vehTs = new Date().toISOString(); guardarCfg(); nubeProgramar(); if (mapa.ways && gps.pos) elegirVia(gps.pos); } };
       fila.append(lab, sel);
     } else {
       const inp = document.createElement('input'); inp.type = 'checkbox'; inp.id = idc; inp.checked = !!cfg[a.id];
@@ -1804,6 +1998,32 @@ function seccionPuntos(){
 const abrirAjustes = () => { pintarAjustes(); $('#dlgAjustes').showModal(); };
 $('#bAjustes').onclick = abrirAjustes; $('#bAjustesIni').onclick = abrirAjustes;
 $('#bCerrarAjustes').onclick = () => $('#dlgAjustes').close();
+
+/* ---------- instalar como icono en el móvil ---------- */
+let avisoInstalar = null;
+const yaInstalada = () => matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const esIphone = /iphone|ipad|ipod/i.test(navigator.userAgent);
+function pintarInstalar(){
+  const b = $('#bInstalar'), n = $('#notaInstalar');
+  if (yaInstalada()) { b.hidden = true; n.hidden = true; return; }
+  b.hidden = false;
+}
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); avisoInstalar = e; pintarInstalar(); });
+window.addEventListener('appinstalled', () => { avisoInstalar = null; const n = $('#notaInstalar'); n.hidden = false; n.innerHTML = '<b>Listo.</b> Ya tienes el icono de VisiónRuta en la pantalla del móvil.'; $('#bInstalar').hidden = true; });
+$('#bInstalar').onclick = async () => {
+  const n = $('#notaInstalar');
+  if (avisoInstalar) {
+    avisoInstalar.prompt();
+    try { await avisoInstalar.userChoice; } catch(e) {}
+    avisoInstalar = null;
+    return;
+  }
+  n.hidden = false;
+  n.innerHTML = esIphone
+    ? '<b>En iPhone:</b> abre esta página en Safari, pulsa el botón <b>Compartir</b> (el cuadrado con la flecha) y elige <b>Añadir a pantalla de inicio</b>.'
+    : '<b>En Android:</b> pulsa los <b>tres puntos ⋮</b> de Chrome, arriba a la derecha, y elige <b>Instalar aplicación</b> (o <b>Añadir a pantalla de inicio</b>).';
+};
+pintarInstalar();
 
 actualizarTema(performance.now(), true);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
