@@ -1,5 +1,5 @@
 // VisiónRuta – service worker
-const CACHE = 'visionruta-build-20261129-03';
+const CACHE = 'visionruta-build-20261201-01';
 const MODELOS = 'visionruta-modelos';
 const APP = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const EXTERNOS = ['cdn.jsdelivr.net', 'storage.googleapis.com', 'tfhub.dev', 'www.kaggle.com'];
@@ -25,8 +25,8 @@ self.addEventListener('fetch', e => {
   // Detector y librerías: se guardan la primera vez para ir sin cobertura
   const externo = EXTERNOS.includes(u.hostname);
   if (externo || u.origin === location.origin) {
-    // el detector (yolo11n.onnx) y las librerías se guardan aparte, para no volver a bajarlos en cada versión
-    const nombre = (externo || u.pathname.endsWith('.onnx')) ? MODELOS : CACHE;
+    // el detector (yolo11n.onnx), la red de la carretera (yolop320.onnx.1 y .2) y las librerías se guardan aparte, para no volver a bajarlos en cada versión
+    const nombre = (externo || /\.onnx(\.\d)?$/.test(u.pathname)) ? MODELOS : CACHE;
     e.respondWith(caches.match(e.request).then(m => m || fetch(e.request).then(r => {
       if (r.ok) { const copia = r.clone(); caches.open(nombre).then(c => c.put(e.request, copia)); }
       return r;
