@@ -147,7 +147,7 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
 
 <script>
 'use strict';
-const BUILD = 'build-20261201-04';
+const BUILD = 'build-20261201-05';
 // Detector: YOLO11n (mucho más preciso que el anterior). El modelo va en tu propio repositorio (yolo11n.onnx)
 const URL_ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
 const MODELO_YOLO = 'yolo11n.onnx', TAM_YOLO = 416;
@@ -1060,7 +1060,7 @@ function seccionNube(){
 }
 
 /* ---------- IA (Gemini): señales, obras, carriles ---------- */
-const ia = {tipoVia:null, puente:null, modelo:null, ocupado:false, tUlt:0, tOk:0, estado:'', senales:[], cajas:[], obras:null, carriles:null, limite:null, pausa:0, dichas:{}};
+const ia = {sinPensar:(() => { try { return localStorage.getItem('visionruta_ia_sinpensar') === '1'; } catch(e) { return false; } })(), tipoVia:null, puente:null, modelo:null, ocupado:false, tUlt:0, tOk:0, estado:'', senales:[], cajas:[], obras:null, carriles:null, limite:null, pausa:0, dichas:{}};
 const iaLienzo = document.createElement('canvas'), iaCtx = iaLienzo.getContext('2d');
 const NOMBRE_VEH = {turismo:'turismo', furgoneta:'furgoneta (derivado de turismo)', camion:'camión de más de 3.500 kg', remolque:'vehículo con remolque'};
 function promptIA(){
@@ -1118,8 +1118,10 @@ async function analizarIA(){
     const cuerpo = c => JSON.stringify({contents:[{parts:[{text:promptIA()}, {inline_data:{mime_type:'image/jpeg', data:b64}}]}],
       generationConfig:Object.assign({temperature:0.1, responseMimeType:'application/json', maxOutputTokens:1400}, c ? {thinkingConfig:{thinkingBudget:0}} : {})});
     const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modeloIA + ':generateContent';
-    let r = await fetch(url, {method:'POST', headers:cabIA({'Content-Type':'application/json'}), body:cuerpo(true)});
-    if (r.status === 400) r = await fetch(url, {method:'POST', headers:cabIA({'Content-Type':'application/json'}), body:cuerpo(false)});
+    // los modelos nuevos no admiten la opción de "no pensar": si una vez la rechaza, ya no se vuelve a pedir
+    // (así no sale un error 400 en cada lectura ni se gasta el doble de peticiones)
+    let r = await fetch(url, {method:'POST', headers:cabIA({'Content-Type':'application/json'}), body:cuerpo(!ia.sinPensar)});
+    if (r.status === 400 && !ia.sinPensar) { r = await fetch(url, {method:'POST', headers:cabIA({'Content-Type':'application/json'}), body:cuerpo(false)}); if (r.ok) { ia.sinPensar = true; try { localStorage.setItem('visionruta_ia_sinpensar', '1'); } catch(e) {} } }
     if (r.status === 404) { ia.modelo = null; try { localStorage.removeItem('visionruta_gemini_' + cfg.iaModelo); } catch(e) {} }
     if (!r.ok) { let m = ''; try { m = JSON.stringify(await r.json()); } catch(e) {} throw Object.assign(new Error('HTTP ' + r.status), {status:r.status, google:m}); }
     const j = await r.json();
@@ -1129,7 +1131,7 @@ async function analizarIA(){
   } catch(e) {
     const st = e.status;
     if (st === 400 || st === 401 || st === 403 || e.message === 'clave') { ia.estado = motivoIA(e); ia.pausa = performance.now() + 60000; ia.modelo = null; }
-    else if (st === 429) { ia.estado = 'IA: límite de uso, esperando'; ia.pausa = performance.now() + 30000; }
+    else if (st === 429) { ia.estado = 'IA: Google pide esperar (límite por minuto de la cuenta gratis)'; ia.pausa = performance.now() + 30000; }
     else if (st >= 500) { ia.estado = 'IA: Google saturado'; ia.pausa = performance.now() + 8000; }
     else if (e instanceof SyntaxError) { ia.estado = 'IA'; }
     else { ia.estado = 'IA: sin conexión'; ia.pausa = performance.now() + 10000; }
@@ -1941,14 +1943,14 @@ function seguirSenales(cands, ahora){
       }
     }
     if (s.avisada || (s.t === 'aro' && !s.limite && ahora - s.t0 < 1500 && s.hits < 10)) continue;
-    if (s.t === 'aro' && !s.limite && cfg.iaActiva && cfg.geminiKey && !ia.ocupado && performance.now() > ia.pausa && performance.now() - ia.tUlt > 1200) analizarIA();
+    if (s.t === 'aro' && !s.limite && cfg.iaActiva && cfg.geminiKey && !ia.ocupado && performance.now() > ia.pausa && performance.now() - ia.tUlt > 3000) analizarIA();
     s.avisada = true;
     const T = TIPO_SEN[s.t], lado = (s.box[0] + s.box[2] / 2) > video.videoWidth * 0.55 ? ' a la derecha' : ((s.box[0] + s.box[2] / 2) < video.videoWidth * 0.45 ? ' a la izquierda' : '');
     ia.senales.unshift({k:'local' + s.id, texto:T.es + lado, significado:'', tipo:s.t === 'panel' ? 'indicacion' : (s.t === 'obligacion' ? 'obligacion' : (s.t === 'obras' ? 'obras' : (s.t === 'peligro' ? 'peligro' : 'prohibicion'))), t:ahora});
     ia.senales = ia.senales.slice(0, 6);
     // si la IA está puesta, que lea ya lo que pone (sin esperar a la siguiente foto)
     const conIA = cfg.iaActiva && cfg.geminiKey && navigator.onLine !== false;
-    if (conIA && !ia.ocupado && performance.now() > ia.pausa && performance.now() - ia.tUlt > 1500) analizarIA();
+    if (conIA && !ia.ocupado && performance.now() > ia.pausa && performance.now() - ia.tUlt > 3000) analizarIA();
     if (T.voz && cfg.vozSenales) avisar('senal-' + s.t, T.voz + lado, 'info', conIA ? 6000 : 3000);
     else pitido('info');
   }
@@ -2125,7 +2127,7 @@ function detectarPuenteCam(px, LW, LH, yH){
         const alt = mapa.puente && mapa.puente.d < 600 ? mapa.puente.altura : null;
         if (!(mapa.puente && mapa.puente.d < 400)) avisar('puenteCam', 'Puente delante' + (alt != null ? ', altura ' + fmtM(alt) : ''), 'info', 20000);
         // que la IA mire la foto y lea la altura si está señalizada
-        if (cfg.iaActiva && cfg.geminiKey && !ia.ocupado && performance.now() > ia.pausa && performance.now() - ia.tUlt > 1500) analizarIA();
+        if (cfg.iaActiva && cfg.geminiKey && !ia.ocupado && performance.now() > ia.pausa && performance.now() - ia.tUlt > 3000) analizarIA();
       }
     }
   }
