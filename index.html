@@ -147,7 +147,7 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
 
 <script>
 'use strict';
-const BUILD = 'build-20261201-02';
+const BUILD = 'build-20261201-03';
 // Detector: YOLO11n (mucho más preciso que el anterior). El modelo va en tu propio repositorio (yolo11n.onnx)
 const URL_ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
 const MODELO_YOLO = 'yolo11n.onnx', TAM_YOLO = 416;
@@ -1074,7 +1074,10 @@ function promptIA(){
   'caja es dónde está la señal en la foto, en coordenadas de 0 a 1000. mi_carril cuenta desde la izquierda empezando en 1. limite_velocidad solo si ves una señal de límite que se aplica a mi vehículo. Si algo no se ve claro, no lo pongas. No inventes.';
 }
 // La clave de Gemini empieza por "AIza" y tiene 39 letras: si se pegó con espacios, comillas u otro texto, se saca solo la clave
-function claveGemini(){ const k = String(cfg.geminiKey || '').trim(), m = k.match(/AIza[0-9A-Za-z_\-]{35}/); return m ? m[0] : k; }
+// (formato antiguo "AIza…" o nuevo "AQ.…", que es el que da ahora Google AI Studio)
+function claveGemini(){ const k = String(cfg.geminiKey || '').trim(), m = k.match(/AIza[0-9A-Za-z_\-]{35}/) || k.match(/AQ\.[0-9A-Za-z_\-.]{20,}/); return m ? m[0] : k.replace(/\s+/g, ''); }
+// la clave va en la cabecera (es lo que piden las claves nuevas AQ.; las antiguas también lo aceptan)
+const cabIA = (extra) => Object.assign({'x-goog-api-key':claveGemini()}, extra || {});
 // Lo que contesta Google, explicado
 function motivoIA(e){
   const g = e.google || '';
@@ -1082,14 +1085,15 @@ function motivoIA(e){
   if (/REFERRER|referer/i.test(g)) return 'IA: la clave tiene restricción de sitio web; quítala o añade franyamelie.github.io';
   if (/SERVICE_DISABLED|has not been used|is disabled/i.test(g)) return 'IA: activa la API de Gemini (Generative Language) en ese proyecto de Google';
   if (/location is not supported|FAILED_PRECONDITION/i.test(g)) return 'IA: Google no permite esta clave aquí (región o facturación)';
-  if (!String(cfg.geminiKey || '').match(/AIza/)) return 'IA: la clave no parece de Gemini (debe empezar por AIza)';
+  if (/ACCESS_TOKEN_TYPE_UNSUPPORTED/i.test(g)) return 'IA: Google no acepta todavía esta clave AQ. en tu cuenta; prueba a crear otra nueva';
+  if (!/^(AIza|AQ\.)/.test(claveGemini())) return 'IA: la clave no parece de Gemini (empieza por AQ. o por AIza)';
   return 'IA: revisa la clave';
 }
 async function elegirModeloIA(){
   if (ia.modelo) return ia.modelo;
   const clave = 'visionruta_gemini_' + cfg.iaModelo;
   try { const g = localStorage.getItem(clave); if (g) return ia.modelo = g; } catch(e) {}
-  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(claveGemini()));
+  const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {headers:cabIA()});
   if (!r.ok) { let m = ''; try { m = JSON.stringify(await r.json()); } catch(e) {} throw Object.assign(new Error('clave'), {status:r.status, google:m}); }
   const j = await r.json();
   const vale = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/.test(m.name) && /flash/.test(m.name) && !/(image|tts|audio|live|embedding|exp|thinking)/.test(m.name));
@@ -1110,9 +1114,9 @@ async function analizarIA(){
     const b64 = iaLienzo.toDataURL('image/jpeg', 0.7).split(',')[1];
     const cuerpo = c => JSON.stringify({contents:[{parts:[{text:promptIA()}, {inline_data:{mime_type:'image/jpeg', data:b64}}]}],
       generationConfig:Object.assign({temperature:0.1, responseMimeType:'application/json', maxOutputTokens:1400}, c ? {thinkingConfig:{thinkingBudget:0}} : {})});
-    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modeloIA + ':generateContent?key=' + encodeURIComponent(claveGemini());
-    let r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:cuerpo(true)});
-    if (r.status === 400) r = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:cuerpo(false)});
+    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modeloIA + ':generateContent';
+    let r = await fetch(url, {method:'POST', headers:cabIA({'Content-Type':'application/json'}), body:cuerpo(true)});
+    if (r.status === 400) r = await fetch(url, {method:'POST', headers:cabIA({'Content-Type':'application/json'}), body:cuerpo(false)});
     if (r.status === 404) { ia.modelo = null; try { localStorage.removeItem('visionruta_gemini_' + cfg.iaModelo); } catch(e) {} }
     if (!r.ok) { let m = ''; try { m = JSON.stringify(await r.json()); } catch(e) {} throw Object.assign(new Error('HTTP ' + r.status), {status:r.status, google:m}); }
     const j = await r.json();
@@ -3133,7 +3137,7 @@ const AJUSTES = [
   {custom:'probar'},
   {sec:'IA PARA SEÑALES Y OBRAS (GEMINI)'},
   {id:'iaActiva', t:'Leer señales, obras y carriles con IA', d:'Manda una foto cada pocos segundos a Google. Gasta datos'},
-  {id:'geminiKey', t:'Clave de Gemini', d:'Empieza por AIza. Se saca gratis en aistudio.google.com/apikey (botón «Crear clave de API»). Se guarda solo en este móvil', txt:true},
+  {id:'geminiKey', t:'Clave de Gemini', d:'Empieza por AQ. (o AIza en las antiguas). Se saca gratis en aistudio.google.com/apikey (botón «Crear clave de API»). Se guarda solo en este móvil', txt:true},
   {id:'iaIntervalo', t:'Una foto cada', r:[2, 15, 1], fmt:v => v + ' segundos'},
   {id:'iaModelo', t:'Modelo de IA', op:[['lite', 'Rápido (recomendado)'], ['flash', 'Más preciso, algo más lento']]},
   {id:'vozSenales', t:'Decir las señales en voz alta'},
