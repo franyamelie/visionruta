@@ -147,7 +147,7 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
 
 <script>
 'use strict';
-const BUILD = 'build-20261201-03';
+const BUILD = 'build-20261201-04';
 // Detector: YOLO11n (mucho más preciso que el anterior). El modelo va en tu propio repositorio (yolo11n.onnx)
 const URL_ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
 const MODELO_YOLO = 'yolo11n.onnx', TAM_YOLO = 416;
@@ -180,6 +180,8 @@ let cfg = {...DEF};
 try { cfg = {...DEF, ...JSON.parse(localStorage.getItem('visionruta_cfg') || '{}')}; } catch(e) {}
 // el antiguo valor por defecto (45 %) dejaba sin marcar vehículos lejanos o con el sol de cara: se pasa al nuevo
 if (cfg.umbral === 45 && !cfg.umbralTocado) cfg.umbral = 30;
+// "Ver lo que analiza" es solo para revisar: se apaga cada vez que se abre la app (pinta puntos y líneas que no sirven al conducir)
+cfg.verAnalisis = false;
 function guardarCfg(){ try { localStorage.setItem('visionruta_cfg', JSON.stringify(cfg)); } catch(e) {} }
 
 const $ = s => document.querySelector(s);
@@ -1081,7 +1083,8 @@ const cabIA = (extra) => Object.assign({'x-goog-api-key':claveGemini()}, extra |
 // Lo que contesta Google, explicado
 function motivoIA(e){
   const g = e.google || '';
-  if (/API_KEY_INVALID|API key not valid|API key expired/i.test(g)) return 'IA: la clave de Gemini no vale (está mal copiada, caducada o borrada). Crea una nueva';
+  const ini = claveGemini().slice(0, 8) + '…';
+  if (/API_KEY_INVALID|API key not valid|API key expired/i.test(g)) return 'IA: Google dice que la clave guardada (' + ini + ') no vale. Pega la nueva en Ajustes';
   if (/REFERRER|referer/i.test(g)) return 'IA: la clave tiene restricción de sitio web; quítala o añade franyamelie.github.io';
   if (/SERVICE_DISABLED|has not been used|is disabled/i.test(g)) return 'IA: activa la API de Gemini (Generative Language) en ese proyecto de Google';
   if (/location is not supported|FAILED_PRECONDITION/i.test(g)) return 'IA: Google no permite esta clave aquí (región o facturación)';
