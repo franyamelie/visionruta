@@ -1,5 +1,5 @@
 // VisiónRuta – service worker
-const CACHE = 'visionruta-build-20261201-01';
+const CACHE = 'visionruta-build-20261201-02';
 const MODELOS = 'visionruta-modelos';
 const APP = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const EXTERNOS = ['cdn.jsdelivr.net', 'storage.googleapis.com', 'tfhub.dev', 'www.kaggle.com'];
