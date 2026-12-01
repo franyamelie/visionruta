@@ -147,21 +147,24 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
 
 <script>
 'use strict';
-const BUILD = 'build-20261201-08';
+const BUILD = 'build-20261201-11';
 // Detector: YOLO11n (mucho más preciso que el anterior). El modelo va en tu propio repositorio (yolo11n.onnx)
 const URL_ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
 const MODELO_YOLO = 'yolo11n.onnx', TAM_YOLO = 416;
 // Clases de COCO que usa YOLO, por su número
-const COCO = {0:'person', 1:'bicycle', 2:'car', 3:'motorcycle', 5:'bus', 7:'truck', 9:'traffic light', 11:'stop sign', 16:'dog', 17:'horse', 18:'sheep', 19:'cow'};
+const COCO = {0:'person', 1:'bicycle', 2:'car', 3:'motorcycle', 5:'bus', 7:'truck', 9:'traffic light', 11:'stop sign', 14:'bird', 15:'cat', 16:'dog', 17:'horse', 18:'sheep', 19:'cow'};
 
 // Clases que nos interesan. h = altura real aproximada (m), an/la = ancho y largo para la vista 3D
 const CLASES = {
   car:{es:'Coche', h:1.5, an:1.8, la:4.3, al:1.5, veh:true, col:'#F5A524'},
   truck:{es:'Camión', h:3.3, an:2.5, la:9, al:3.3, veh:true, col:'#4CC2FF'},
   bus:{es:'Autobús', h:3.1, an:2.5, la:11, al:3.1, veh:true, col:'#4CC2FF'},
+  van:{es:'Furgoneta', h:2.0, an:1.95, la:5.0, al:2.1, veh:true, col:'#F5A524'},
   motorcycle:{es:'Moto', h:1.4, an:0.8, la:2.1, al:1.4, veh:true, col:'#F5A524'},
   bicycle:{es:'Bici', h:1.6, an:0.6, la:1.8, al:1.6, veh:true, col:'#F5A524'},
   person:{es:'Persona', h:1.7, an:0.6, la:0.6, al:1.7, per:true, col:'#FF5A4E'},
+  cat:{es:'Gato', h:0.3, an:0.25, la:0.5, al:0.3, ani:true, col:'#FF5A4E'},
+  bird:{es:'Ave', h:0.3, an:0.3, la:0.3, al:0.3, ani:true, col:'#FF5A4E'},
   dog:{es:'Perro', h:0.6, an:0.4, la:0.9, al:0.6, ani:true, col:'#FF5A4E'},
   horse:{es:'Caballo', h:1.6, an:0.6, la:2.2, al:1.6, ani:true, col:'#FF5A4E'},
   cow:{es:'Vaca', h:1.4, an:0.8, la:2.2, al:1.4, ani:true, col:'#FF5A4E'},
@@ -1073,7 +1076,7 @@ function promptIA(){
   'Responde SOLO con JSON con esta forma: {"senales":[{"codigo":"R-301","texto":"Velocidad máxima 80","valor":80,"tipo":"prohibicion|obligacion|peligro|indicacion|obras|semaforo|marca_vial|panel","significado":"qué debe hacer el conductor, muy corto","aplica_a_mi":true,"dibujo":"ninguno","caja":[ymin,xmin,ymax,xmax]}],"rotonda_delante":false,"salida_derecha":false,' +
   '"limite_velocidad":null,"obras":{"hay":false,"descripcion":"","carriles_cortados":"ninguno|izquierdo|derecho|central|varios","carril_habilitado_sentido_contrario":false},' +
   '"limitaciones":{"altura_maxima":null,"anchura_maxima":null,"longitud_maxima":null,"peso_maximo":null,"peso_por_eje":null,"prohibido_camiones":false,"es_puente_o_tunel":false},"puente_o_tunel_delante":false,' +
-  '"carriles":{"total_en_mi_sentido":null,"mi_carril":null,"linea_izquierda":"continua|discontinua|ninguna|desconocida","linea_derecha":"continua|discontinua|ninguna|desconocida"},"peligros":[],"tipo_via":"autopista|autovia|convencional|secundaria|urbana|camino_tierra|desconocido","sentido":"unico|doble|desconocido"}. ' +
+  '"carriles":{"total_en_mi_sentido":null,"mi_carril":null,"linea_izquierda":"continua|discontinua|ninguna|desconocida","linea_derecha":"continua|discontinua|ninguna|desconocida"},"peligros":[],"tipo_via":"autopista|autovia|convencional|secundaria|urbana|camino_tierra|desconocido","sentido":"unico|doble|desconocido","entorno":{"izquierda":"bosque|arboles|campo|cultivo|pueblo|ciudad|montana|agua|desconocido","derecha":"bosque|arboles|campo|cultivo|pueblo|ciudad|montana|agua|desconocido","fondo":"montanas|llano|ciudad|mar|desconocido"}}. ' +
   'En limitaciones pon los valores en metros y toneladas de las señales de altura (R-205), anchura (R-204), longitud (R-203), masa (R-201), masa por eje (R-202) o prohibido camiones (R-106) que veas, o la altura pintada en un puente o gálibo. ' +
   'caja es dónde está la señal en la foto, en coordenadas de 0 a 1000. mi_carril cuenta desde la izquierda empezando en 1. limite_velocidad solo si ves una señal de límite que se aplica a mi vehículo. Si algo no se ve claro, no lo pongas. No inventes.';
 }
@@ -1113,7 +1116,7 @@ async function elegirModeloIA(){
 // Cuando la cámara ve un panel o una señal, se manda a Gemini solo ese trozo, ampliado: así lee lo que pone aunque sea pequeño
 const recLienzo = document.createElement('canvas'), recCtx = recLienzo.getContext('2d');
 async function analizarRecorte(sn){
-  ia.ocupado = true; ia.tUlt = performance.now(); sn.pedido = true; sn.intentos = (sn.intentos || 0) + 1;
+  ia.ocupado = true; ia.tUlt = performance.now(); sn.pedido = true; sn.intentos = (sn.intentos || 0) + 1; sn.anchoPedido = sn.box[2];
   try {
     const modeloIA = await elegirModeloIA();
     const [bx, by, bw, bh] = sn.box, m = 0.35, x0 = Math.max(0, bx - bw * m), y0 = Math.max(0, by - bh * m);
@@ -1135,7 +1138,7 @@ async function analizarRecorte(sn){
     const txt = (((j.candidates || [])[0] || {}).content || {parts:[]}).parts.map(p => p.text || '').join('');
     const L = JSON.parse(txt.replace(/^```json|```$/g, '').trim());
     if (L && L.legible !== false && L.texto) {
-      sn.lectura = L; sn.texto = L.texto;
+      sn.lectura = L; sn.texto = L.texto; ia.nLeidas = (ia.nLeidas || 0) + 1;
       if (sn.t === 'aro' && L.valor && /velocidad|km/i.test(L.texto + L.significado)) { sn.limite = +L.valor; ia.limite = {v:sn.limite, t:performance.now()}; }
       const ahora = performance.now();
       ia.senales = ia.senales.filter(x => x.k !== 'rec' + sn.id);
@@ -1192,6 +1195,7 @@ function procesarIA(r){
     const nueva = !ia.dichas[k] || ahora - ia.dichas[k] > 90000;
     ia.senales = ia.senales.filter(x => x.k !== k);
     ia.senales.unshift({k, texto:s.texto, significado:s.significado || '', tipo:s.tipo, valor:s.valor, codigo:s.codigo, dibujo:s.dibujo, t:ahora});
+    if (nueva) ia.nLeidas = (ia.nLeidas || 0) + 1;
     // dónde está en la imagen: se pinta lo que pone encima de la señal (y se une con la que ya ve la cámara)
     if (Array.isArray(s.caja) && s.caja.length === 4 && s.tipo !== 'marca_vial') {
       const vw = video.videoWidth, vh = video.videoHeight, [y0, x0, y1, x1] = s.caja.map(Number);
@@ -1199,7 +1203,7 @@ function procesarIA(r){
         const box = [x0 / 1000 * vw, y0 / 1000 * vh, (x1 - x0) / 1000 * vw, (y1 - y0) / 1000 * vh], cx = box[0] + box[2] / 2, cy = box[1] + box[3] / 2;
         let mejor = null, md = Infinity;
         for (const sn of senPistas) { const d = Math.hypot(sn.box[0] + sn.box[2] / 2 - cx, sn.box[1] + sn.box[3] / 2 - cy); if (d < Math.max(box[2], sn.box[2]) * 3 && d < md) { md = d; mejor = sn; } }
-        if (mejor) mejor.texto = s.texto;
+        if (mejor) { mejor.texto = s.texto; if (!mejor.lectura) mejor.lectura = {texto:s.texto, significado:s.significado || '', tipo:s.tipo, valor:s.valor, codigo:s.codigo, dibujo:s.dibujo}; }
         else ia.cajas.push({box, texto:s.texto, tipo:s.tipo, t:ahora});
       }
     }
@@ -1219,6 +1223,11 @@ function procesarIA(r){
     const nuevaObra = !ia.obras || ahora - ia.obras.t > 60000;
     ia.obras = {t:ahora, desc:o.descripcion || 'Obras', cortados:o.carriles_cortados || '', contrario:!!o.carril_habilitado_sentido_contrario};
     if (nuevaObra) avisar('obras', 'Obras: ' + (o.descripcion || 'precaución') + (o.carril_habilitado_sentido_contrario ? '. Carril habilitado en sentido contrario' : ''), 'aviso', 30000);
+  }
+  // lo que hay a cada lado de la carretera y al fondo (para dibujarlo en el 3D)
+  if (r.entorno && typeof r.entorno === 'object') {
+    const ok = v => /^(bosque|arboles|campo|cultivo|pueblo|ciudad|montana|agua)$/.test(v || '') ? v : null;
+    ia.entorno = {izq:ok(r.entorno.izquierda), der:ok(r.entorno.derecha), fondo:/^(montanas|llano|ciudad|mar)$/.test(r.entorno.fondo || '') ? r.entorno.fondo : null, t:ahora};
   }
   if (/^(autopista|autovia|convencional|secundaria|urbana|camino_tierra)$/.test(r.tipo_via || '')) ia.tipoVia = {v:r.tipo_via, t:ahora, sentido:/^(unico|doble)$/.test(r.sentido || '') ? r.sentido : null};
   const c = r.carriles || {};
@@ -1430,6 +1439,8 @@ function detectarCarriles(){
   seguirContornos(px, LW, LH, ptsL.concat(ptsR), yH, y1, cx, enCaja);
   detectarPuenteCam(px, LW, LH, yH);
   try { contarCarriles(yH, y1); } catch(e) {}
+  try { buscarObstaculo(yH, y1, enCaja, px, LW); } catch(e) {}
+  if (!carril.tPais || performance.now() - carril.tPais > 500) { carril.tPais = performance.now(); try { analizarPaisaje(px, LW, LH, yH); } catch(e) {} }
   // Si pierde las dos líneas un rato, se olvida del horizonte calculado y vuelve a buscarlo
   if (!carril.L && !carril.R) { carril.hz = null; carril.vx = null; }
   // y si lleva más de un segundo viendo solo una, también: el punto donde se juntan puede haberse quedado mal
@@ -1630,7 +1641,12 @@ function actualizarPistas(dets, ahora, deLuces){
       mejor.box = mejor.box.map((v, i) => v * 0.4 + n.bbox[i] * 0.6);
       // la clase se decide por mayoría de lo visto, no por la última detección
       mejor.votos[n.class] = (mejor.votos[n.class] || 0) + n.score;
-      const cls = Object.keys(mejor.votos).sort((a, b) => mejor.votos[b] - mejor.votos[a])[0];
+      let cls = Object.keys(mejor.votos).sort((a, b) => mejor.votos[b] - mejor.votos[a])[0];
+      // furgoneta: el detector la llama coche (o camión si es grande), pero de espaldas es casi tan alta como ancha o más
+      mejor.prop = mejor.prop == null ? n.bbox[3] / n.bbox[2] : mejor.prop * 0.8 + (n.bbox[3] / n.bbox[2]) * 0.2;
+      if (cls === 'car' && mejor.prop > 0.98 && !n.luz) cls = 'van';
+      else if (cls === 'truck' && mejor.prop > 0.95 && mejor.prop < 1.25 && n.bbox[3] < video.videoHeight * 0.5 && (mejor.d == null || mejor.d > 6) && n.bbox[2] / n.bbox[3] > 0.8 && (mejor.votos.car || 0) > (mejor.votos.truck || 0) * 0.3) cls = 'van';
+      if (cls === 'van' && mejor.d != null) { const dv = distancia('van', mejor.box); if (dv) mejor.d = mejor.d * 0.5 + dv * 0.5; }
       Object.assign(mejor, {cls, score:n.score, t:ahora, visto:ahora, usada:true, hits:mejor.hits + 1});
       if (n.luz) { mejor.luz = n.luz; mejor.nPar = (mejor.nPar || 0) + (n.par ? 1 : 0); } else if (!deLuces) mejor.yolo = true;
     } else {
@@ -1867,6 +1883,20 @@ function detectarSenales(){
     if (asp > 0.75 && asp < 1.3 && llen < 0.85 && redondo) cands.push({t:'obligacion', x:c.x0, y:c.y0, w:c.w, h:c.h});
     else if (asp > 0.6 && asp < 5 && llen >= 0.6 && c.w >= 10) cands.push({t:'panel', x:c.x0, y:c.y0, w:c.w, h:c.h});
   }
+  // paneles blancos (carreteras convencionales) y paneles luminosos: rectángulo claro que destaca sobre lo que tiene alrededor
+  { const bl = new Uint8Array(N);
+    for (let y = 0; y < yBot; y++) for (let x = 0; x < LW; x++) { const i = y * LW + x, r = px[i * 4], g = px[i * 4 + 1], b2 = px[i * 4 + 2], mx = Math.max(r, g, b2), mn = Math.min(r, g, b2); if (mx > 190 && mx - mn < 45 && !azul[i]) bl[i] = 1; }
+    for (const c of componentes(bl, LW, LH, 40, 20000).comps) {
+      const asp = c.w / c.h, llen = c.a / (c.w * c.h);
+      if (c.w < 12 || asp < 0.8 || asp > 4.5 || llen < 0.72 || c.x0 < 2 || c.y0 < 2 || c.x1 > LW - 3) continue;
+      let sumI = 0, nI = 0, sumF = 0, nF = 0;   // tiene que ser bastante más claro que lo de alrededor (no el cielo)
+      for (let y = Math.max(0, c.y0 - 4); y <= Math.min(LH - 1, c.y1 + 4); y += 2) for (let x = Math.max(0, c.x0 - 4); x <= Math.min(LW - 1, c.x1 + 4); x += 2) {
+        const i = (y * LW + x) * 4, l = 0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2];
+        if (x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1) { sumI += l; nI++; } else { sumF += l; nF++; }
+      }
+      if (nI && nF && sumI / nI - sumF / nF > 60) cands.push({t:'panel', x:c.x0, y:c.y0, w:c.w, h:c.h});
+    }
+  }
   for (const c of componentes(amar, LW, LH, 20, 6000).comps) {
     const asp = c.w / c.h; if (asp < 0.5 || asp > 2.5 || c.w < 6) continue;
     if (c.a / (c.w * c.h) > 0.3) cands.push({t:'obras', x:c.x0, y:c.y0, w:c.w, h:c.h});
@@ -1975,7 +2005,9 @@ function seguirSenales(cands, ahora){
   senLocal = senPistas.filter(s => s.hits >= 4);
   // la más grande sin leer (normalmente la más cercana): se manda ampliada a la IA
   if (cfg.iaActiva && cfg.geminiKey && !ia.ocupado && performance.now() > ia.pausa && performance.now() - ia.tUlt > 3000 && navigator.onLine !== false) {
-    const sinLeer = senLocal.filter(s => !s.pedido && !s.limite && s.box[2] >= 22).sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3])[0];
+    // se pide en cuanto mide 12 px; si no se pudo leer bien, se vuelve a pedir cuando se ha acercado (crece 1,6 veces)
+    const listas = senLocal.filter(s => !s.limite && s.box[2] >= 12 && (!s.pedido || (!s.lectura && s.anchoPedido && s.box[2] > s.anchoPedido * 1.6 && (s.intentos || 0) < 4)));
+    const sinLeer = listas.sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3])[0];
     if (sinLeer) analizarRecorte(sinLeer);
   }
   for (const s of senLocal) {
@@ -1988,7 +2020,7 @@ function seguirSenales(cands, ahora){
         s.limite = +top[0]; s.texto = 'Velocidad máxima ' + s.limite;
         ia.limite = {v:s.limite, t:ahora};
         ia.senales.unshift({k:'lim' + s.id, texto:'Velocidad máxima ' + s.limite, significado:'', tipo:'prohibicion', t:ahora}); ia.senales = ia.senales.slice(0, 6);
-        avisar('limiteCam', 'Límite de velocidad ' + s.limite, 'info', 4000);
+        { const vv = velocidad(); avisar('limiteCam', 'Límite de velocidad ' + s.limite + (vv != null && vv > s.limite + cfg.tolerancia ? ' delante. Vas a ' + Math.round(vv) + ': reduce' : ''), vv != null && vv > s.limite + cfg.tolerancia ? 'aviso' : 'info', 4000); vel.limAnt = s.limite; }
         s.avisada = true; continue;
       }
     }
@@ -2290,6 +2322,105 @@ function contarCarriles(yH, y1){
   }
 }
 
+/* ---------- el paisaje que ve la cámara (para el 3D) ---------- */
+// A cada lado, por encima del horizonte: cuánto ocupa el cielo, cuánto es verde con textura (árboles) y cuánto es
+// gris/ocre con bordes rectos (casas y edificios). En el centro, la silueta del fondo (montes o edificios lejanos).
+const escena = {izq:null, der:null, perfil:null, montes:false, t:0, hist:{izq:[], der:[]}, celdas:{izq:new Map(), der:new Map()}};
+// El paisaje se guarda por tramos de 10 m de carretera: lo que la cámara ve a cada lado se apunta en el tramo
+// donde está (unos 35 m por delante). Así en el 3D hay casas solo donde había casas, árboles donde había árboles
+// y nada donde había descampado, y cada cosa pasa a tu lado cuando llegas a ella.
+const TRAMO = 10;
+function apuntarTramo(k, tipo, peso){
+  const m = escena.celdas[k], key = Math.floor((odo3d + 35) / TRAMO);
+  const c = m.get(key) || {}; c[tipo] = (c[tipo] || 0) + (peso || 1); m.set(key, c);
+  for (const kk of m.keys()) if (kk < Math.floor((odo3d - 40) / TRAMO)) m.delete(kk);
+}
+function ladoEn(k, w){
+  const c = escena.celdas[k].get(Math.floor(w / TRAMO));
+  if (c) return Object.entries(c).sort((a, b) => b[1] - a[1])[0][0];
+  // lo que aún no se ha visto (muy lejos): lo último que se ve a ese lado
+  return paisajeLado(k);
+}
+function analizarPaisaje(px, LW, LH, yH){
+  if (esNoche() || yH < LH * 0.15) return;
+  const at = (x, y) => { const i = (y * LW + x) * 4; return [px[i], px[i + 1], px[i + 2]]; };
+  // color del cielo: lo de arriba del todo en el centro
+  let cs = [0, 0, 0], n = 0;
+  for (let y = 1; y < Math.max(3, yH * 0.12); y++) for (let x = Math.round(LW * 0.35); x < LW * 0.65; x += 3) { const c = at(x, y); cs[0] += c[0]; cs[1] += c[1]; cs[2] += c[2]; n++; }
+  cs = cs.map(v => v / n);
+  const esCielo = (c, x, y) => {
+    const d = Math.abs(c[0] - cs[0]) + Math.abs(c[1] - cs[1]) + Math.abs(c[2] - cs[2]);
+    const l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    if (d < 70) { const c2 = at(Math.min(LW - 1, x + 1), y); return Math.abs(c2[1] - c[1]) < 14; }   // parecido al cielo y liso
+    return l > 200 && Math.max(...c) - Math.min(...c) < 30;  // nubes / cielo muy claro
+  };
+  // silueta: hasta dónde llega el cielo en cada columna
+  const perfil = [];
+  for (let x = 0; x < LW; x += 4) { let y = 1; while (y < yH && esCielo(at(x, y), x, y)) y++; perfil.push((yH - y) / LH); }
+  const lado = (x0, x1) => {
+    let cielo = 0, verde = 0, gris = 0, tot = 0, bordesV = 0;
+    for (let y = Math.round(yH * 0.25); y < yH + LH * 0.03; y += 2) for (let x = x0; x < x1; x += 2) {
+      const c = at(x, y); tot++;
+      if (esCielo(c, x, y)) { cielo++; continue; }
+      const mx = Math.max(...c), mn = Math.min(...c);
+      if (c[1] >= c[0] * 0.95 && c[1] > c[2] * 1.05 && mx - mn > 12) verde++;
+      else if (mx - mn < 40 && mx > 70) gris++;
+      if (x + 2 < x1) { const d = at(x + 2, y); if (Math.abs((d[0] + d[1] + d[2]) - (c[0] + c[1] + c[2])) > 90) bordesV++; }
+    }
+    const fC = cielo / tot, fV = verde / tot, fG = gris / tot, fB = bordesV / tot;
+    // agua (río, lago, embalse, mar): justo por debajo del horizonte hay algo liso del color del cielo (lo refleja)
+    let refl = 0, nr = 0;
+    for (let y = Math.round(yH + 2); y < Math.min(LH - 1, yH + LH * 0.07); y += 2) for (let x = x0; x < x1; x += 3) { nr++; const c = at(x, y); if (esCielo(c, x, y) && Math.max(...c) - Math.min(...c) > 12) refl++; }
+    const esAgua = nr > 20 && refl / nr > 0.4;
+    // casas: esquinas y ventanas = bordes verticales largos (6 filas seguidas o más); el campo y los árboles no los tienen
+    let largas = 0, cols = 0;
+    for (let x = x0; x < x1 - 1; x++) {
+      cols++; let run = 0, mejor = 0;
+      for (let y = Math.round(yH * 0.2); y < yH + 4; y++) {
+        const c = at(x, y), d = at(x + 1, y), dif = Math.abs((0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]) - (0.3 * d[0] + 0.59 * d[1] + 0.11 * d[2]));
+        run = dif > 20 ? run + 1 : 0; if (run > mejor) mejor = run;
+      }
+      if (mejor >= 6) largas++;
+    }
+    const fL = largas / Math.max(1, cols);
+    // alto del "muro" de ese lado (árboles o casas cercanos tapan el cielo)
+    const alto = perfil.slice(Math.floor(x0 / 4), Math.ceil(x1 / 4)).reduce((a, b) => a + b, 0) / Math.max(1, Math.ceil(x1 / 4) - Math.floor(x0 / 4));
+    if (fL >= 0.07 && fV < 0.35) return alto > 0.4 && fL > 0.25 ? 'ciudad' : 'pueblo';
+    // agua: reflejo del cielo bajo el horizonte y nada alto que lo tape (una pared clara no cuenta)
+    if (esAgua && alto < 0.06 && fL < 0.04) return 'agua';
+    // árboles a contraluz (amanecer, atardecer): no se ve el verde, pero la silueta es alta e irregular
+    const pf = perfil.slice(Math.floor(x0 / 4), Math.ceil(x1 / 4));
+    let rug = 0; for (let i = 1; i < pf.length; i++) rug += Math.abs(pf[i] - pf[i - 1]); rug /= Math.max(1, pf.length - 1);
+    if (fV <= 0.12 && alto > 0.06 && rug > 0.008) return alto > 0.16 ? 'bosque' : 'arboles';
+    if (fV > 0.3 && alto > 0.18) return 'bosque';
+    if (fV > 0.12 && alto > 0.08) return 'arboles';
+    if (alto < 0.08) return fV > 0.08 ? 'campo' : 'campo';
+    return fV > 0.05 ? 'arboles' : 'campo';
+  };
+  // se decide por mayoría de las últimas lecturas (que no cambie a cada momento)
+  for (const [k, x0, x1] of [['izq', 0, Math.round(LW * 0.3)], ['der', Math.round(LW * 0.7), LW]]) {
+    const crudo = lado(x0, x1);
+    apuntarTramo(k, crudo, 1);
+    if (ia.entorno && performance.now() - ia.entorno.t < 8000 && ia.entorno[k]) apuntarTramo(k, ia.entorno[k], 2);
+    const h = escena.hist[k]; h.push(crudo); if (h.length > 6) h.shift(); // unos 3 s
+    const cuenta = {}; for (const v of h) cuenta[v] = (cuenta[v] || 0) + 1;
+    escena[k] = Object.entries(cuenta).sort((a, b) => b[1] - a[1])[0][0];
+  }
+  // fondo: montes si la silueta del centro está alta, es suave y no la tapan cosas cercanas
+  const centro = perfil.slice(Math.floor(perfil.length * 0.2), Math.ceil(perfil.length * 0.8));
+  const media = centro.reduce((a, b) => a + b, 0) / centro.length;
+  escena.montes = media > 0.03 && media < 0.25;
+  escena.perfil = escena.perfil ? perfil.map((v, i) => escena.perfil[i] * 0.85 + v * 0.15) : perfil;
+  escena.t = performance.now();
+}
+// lo que se dibuja a cada lado: la IA manda (si es reciente), luego la cámara
+function paisajeLado(k){
+  const ahora = performance.now();
+  if (ia.entorno && ahora - ia.entorno.t < 40000 && ia.entorno[k]) return ia.entorno[k];
+  if (escena.t && ahora - escena.t < 5000 && escena[k]) return escena[k];
+  return null;
+}
+
 /* ---------- tipo de vía (mapa + cámara + IA) ---------- */
 const claseVia = {tipo:null, detalle:'', fuente:'', cand:null, tCand:0, dicho:null, frente:[], mismo:[], tierra:0};
 function clasificarVia(ahora){
@@ -2338,6 +2469,93 @@ function clasificarVia(ahora){
 
 /* ---------- avisos ---------- */
 let liderAnt = null;
+/* ---------- avisos de velocidad: antes, durante y después ---------- */
+const vel = {estado:'bien', limAnt:null, tExceso:0, max:0};
+function avisosVelocidad(ahora, v, lim){
+  if (!cfg.avExceso) return;
+  // límite nuevo (por señal, mapa o IA): se dice, y si ya vas por encima, se avisa en el momento
+  if (lim && lim.v !== vel.limAnt) {
+    const antes = vel.limAnt; vel.limAnt = lim.v;
+    if (antes != null || v != null) {
+      if (v != null && v > lim.v + cfg.tolerancia) avisar('limNuevo', 'Límite ' + lim.v + '. Vas a ' + Math.round(v) + ': reduce', 'aviso', 0);
+      else avisar('limNuevo', (antes != null && lim.v < antes ? 'Baja el límite a ' : (antes != null ? 'Sube el límite a ' : 'Límite ')) + lim.v, 'info', 0);
+    }
+  }
+  if (!lim || v == null) { vel.estado = 'bien'; return; }
+  const exceso = v - lim.v;
+  // ANTES: llegando al límite (sin pasarte todavía)
+  if (exceso > -3 && exceso <= cfg.tolerancia) {
+    if (vel.estado === 'exceso' || vel.estado === 'grave') {
+      // DESPUÉS: has vuelto al límite (dentro del margen)
+      const seg = Math.round((ahora - vel.tExceso) / 1000);
+      avisar('velOk', 'Velocidad correcta' + (seg > 3 ? '. Has ido por encima ' + seg + ' segundos, hasta ' + Math.round(vel.max) : ''), 'info', 0);
+      vel.tExceso = 0; vel.max = 0;
+    } else if (vel.estado === 'bien') avisar('enLimite', 'Estás en el límite de ' + lim.v, 'info', 60000);
+    vel.estado = 'limite';
+  }
+  // DURANTE: por encima (más a menudo y más fuerte cuanto más te pasas)
+  else if (exceso > cfg.tolerancia) {
+    vel.max = Math.max(vel.max, v);
+    if (exceso >= 20) { avisar('excesoGrave', '¡Exceso grave! Vas a ' + Math.round(v) + ' en zona de ' + lim.v, 'peligro', 6000); vel.estado = 'grave'; }
+    else { avisar('exceso', 'Vas a ' + Math.round(v) + ', el límite es ' + lim.v, 'aviso', 10000); if (vel.estado !== 'grave') vel.estado = 'exceso'; }
+    if (!vel.tExceso) vel.tExceso = ahora;
+  }
+  // DESPUÉS: vuelves por debajo del límite
+  else {
+    if ((vel.estado === 'exceso' || vel.estado === 'grave') && exceso <= 0) {
+      const seg = Math.round((ahora - vel.tExceso) / 1000);
+      avisar('velOk', 'Velocidad correcta' + (seg > 3 ? '. Has ido por encima ' + seg + ' segundos, hasta ' + Math.round(vel.max) : ''), 'info', 0);
+      vel.tExceso = 0; vel.max = 0;
+    }
+    if (exceso <= 0) vel.estado = 'bien';
+  }
+}
+/* ---------- objetos en la calzada (lo que no es vehículo, persona ni animal) ---------- */
+// La red de la carretera marca qué es calzada. Si dentro de tu carril, delante, aparece un trozo que NO es calzada
+// y no lo explica un vehículo detectado, y sigue ahí varias imágenes, es algo en la carretera.
+const obstaculo = {d:null, d0:0, n:0, t:0, x:null};
+function buscarObstaculo(yH, y1, enCaja, px, LW){
+  if (!seg || performance.now() - seg.t > 700 || !suelo.L || !suelo.R || suelo.L.conf < 0.5 || suelo.R.conf < 0.5 || carril.yHz == null) { obstaculo.n = Math.max(0, obstaculo.n - 1); return; }
+  let hallado = null;
+  for (let Z = 12; Z <= 45 && !hallado; Z += 1.5) {
+    const xl = suelo.L.a + suelo.L.b * Z + suelo.L.c * Z * Z, xr = suelo.R.a + suelo.R.b * Z + suelo.R.c * Z * Z;
+    if (xr - xl < 2.4) continue;
+    const [pl, y] = deSuelo(Z, xl + 0.5, carril.yHz), [pr] = deSuelo(Z, xr - 0.5, carril.yHz);
+    if (y >= y1 || y <= yH + 2) continue;
+    const [, ys] = aSeg(0, y); if (ys < 0 || ys >= SEG) continue;
+    // filas de control: calzada más cerca (Z-3 m) y más lejos (Z+6 m); un objeto real tapa la carretera
+    // pero hay carretera delante y detrás de él. Una mancha de la red o un reflejo no cumple las dos cosas.
+    const yC = deSuelo(Z - 3, (xl + xr) / 2, carril.yHz)[1], yF = deSuelo(Z + 6, (xl + xr) / 2, carril.yHz)[1];
+    if (yC >= y1 || yF <= yH + 1) continue;
+    // color del asfalto en esa fila (mediana) y lo que se sale de él
+    const lumA = (x, yy) => { const i = (Math.round(yy) * LW + x) * 4; return [(px[i] + px[i + 1] + px[i + 2]) / 3, Math.max(px[i], px[i + 1], px[i + 2]) - Math.min(px[i], px[i + 1], px[i + 2])]; };
+    const fila = []; for (let x = Math.round(pl); x <= pr; x++) fila.push(lumA(x, y)[0]);
+    const med = fila.slice().sort((p, q) => p - q)[fila.length >> 1];
+    // lo claro y sin color en el suelo casi siempre es pintura, un parche o un reflejo: solo cuenta lo oscuro o con color
+    const raro = (x, yy, m) => { const [l, sa] = lumA(x, yy); return l < m - 20 || (sa > 45 && Math.abs(l - m) > 10); };
+    let hueco = 0, total = 0, x0 = null;
+    for (let x = Math.round(pl); x <= pr; x++) {
+      const [xs] = aSeg(x, y); if (xs < 0 || xs >= SEG) continue;
+      total++;
+      if (seg.ll[ys * SEG + xs] || enCaja(x, y)) continue;
+      if (raro(x, y, med) && !raro(x, yC, med)) { hueco++; if (x0 == null) x0 = x; }
+    }
+    // un objeto de al menos ~40 cm de ancho que corta tu carril
+    const anchoM = total ? hueco / total * (xr - xl - 1) : 0;
+    // sombra de un puente o un parche de asfalto: cruza toda la carretera, también fuera de tu carril
+    if (anchoM > 0.4) { const [ox1] = deSuelo(Z, xl - 1, carril.yHz), [ox2] = deSuelo(Z, xr + 1, carril.yHz);
+      // ¿lo de fuera es igual de oscuro (o de claro) que lo que has encontrado dentro? entonces es una banda, no un objeto
+      let sumD = 0, nD = 0; for (let x = Math.round(pl); x <= pr; x++) { const l = lumA(x, y)[0]; if (Math.abs(l - med) > 20) { sumD += Math.sign(l - med); nD++; } }
+      const sg = nD ? Math.sign(sumD) : 0;
+      const fuera = [ox1, ox2].filter(o => o >= 0 && o < LW).map(o => (lumA(Math.round(o), y)[0] - med) * sg > 20);
+      if (fuera.length === 2 && fuera.every(Boolean)) continue; }
+    if (total > 4 && anchoM > 0.4 && hueco / total < 0.85) hallado = {d:Z, x:(xl + xr) / 2};
+  }
+  // Se sigue el mismo objeto; tiene que ACERCARSE (una mancha o reflejo del cristal se queda siempre a la misma distancia)
+  if (hallado && obstaculo.d != null && hallado.d <= obstaculo.d + 2 && hallado.d > obstaculo.d - 8) { obstaculo.n++; obstaculo.d = hallado.d; obstaculo.x = hallado.x; obstaculo.t = performance.now(); obstaculo.d0 = Math.max(obstaculo.d0, hallado.d); }
+  else if (hallado) { obstaculo.n = 1; obstaculo.d = hallado.d; obstaculo.d0 = hallado.d; obstaculo.x = hallado.x; obstaculo.t = performance.now(); }
+  else { obstaculo.n = Math.max(0, obstaculo.n - 1); if (!obstaculo.n) obstaculo.d = null; }
+}
 function evaluarAvisos(ahora){
   const v = velocidad(), L0 = lider();
   // el de delante tiene que serlo un momento seguido (no por un vehículo de otro carril que cruza la imagen)
@@ -2384,7 +2602,12 @@ function evaluarAvisos(ahora){
     if (peli) avisar('ciego', '¡Cuidado! ' + CLASES[peli.cls].es + ' en tu punto ciego a la ' + (peli.lado > 0 ? 'derecha' : 'izquierda'), 'peligro', 3000);
   }
   const lim = limiteActual();
-  if (cfg.avExceso && lim && v != null && v > lim.v + cfg.tolerancia) avisar('exceso', 'Vas a ' + Math.round(v) + ', el límite es ' + lim.v, 'aviso', 15000);
+  avisosVelocidad(ahora, v, lim);
+  // animales cerca de la carretera (aunque no estén en tu carril)
+  const aniCerca = pistas.find(p => CLASES[p.cls].ani && !p.enCarril && p.d != null && p.d < 50 && p.hits >= 3 && (p.lat == null || Math.abs(p.lat) < 7));
+  if (aniCerca) avisar('animalCerca', CLASES[aniCerca.cls].es + ' junto a la carretera' + (aniCerca.lat != null ? ' a la ' + (aniCerca.lat > 0 ? 'derecha' : 'izquierda') : ''), 'aviso', 10000);
+  // cualquier otra cosa en tu carril (una caja, una rueda, una piedra...): hueco en la calzada que no es un vehículo
+  if (obstaculo.d != null && ahora - obstaculo.t < 600 && obstaculo.n >= 5 && obstaculo.d0 - obstaculo.d >= 4) avisar('obstaculo', '¡Cuidado! Objeto en tu carril a ' + Math.round(obstaculo.d / 5) * 5 + ' metros', obstaculo.d < 30 ? 'peligro' : 'aviso', 5000);
   if (cfg.avContinua && carril.pisando) {
     const tipo = carril.ultLado > 0 ? carril.tipoR : carril.tipoL;
     if (tipo === 'continua') avisar('continua', 'Estás pisando una línea continua', 'aviso');
@@ -2526,7 +2749,7 @@ function pintarHud(ahora){
   $('#velUd').textContent = modoVideo ? 'km/h · simulada' : (v == null ? 'km/h · sin GPS' : 'km/h · GPS');
   const n = pistas.length;
   let est = modelo ? 'Detectando · ' + fpsReal.toFixed(0) + ' fps' : (cargandoModelo ? 'Cargando detector…' : 'Sin detector · solo carriles');
-  if (cfg.iaActiva && cfg.geminiKey) est += ' · ' + (ia.estado || 'IA…');
+  if (cfg.iaActiva && cfg.geminiKey) est += ' · ' + (ia.estado || 'IA…') + (ia.estado === 'IA' ? ' · ' + (ia.nLeidas || 0) + ' leídas' : '');
   else if (cfg.iaActiva) est += ' · Señales: falta la clave de Gemini (Ajustes)';
   if (grabador && grabador.state === 'recording') est = 'Grabando · ' + est;
   $('#estado').textContent = est;
@@ -2583,7 +2806,8 @@ function infoSenal(x){
   if (typeof x.t === 'string') { // señal vista por la cámara (en las de la IA, t es la hora)
     if (x.lectura && !x.limite) { const r = infoSenal(Object.assign({}, x.lectura, {tipo:x.lectura.tipo === 'panel' ? 'indicacion' : x.lectura.tipo})); if (r) return r; }
     if (x.limite) return {t:'limite', valor:x.limite, texto:'Velocidad máxima ' + x.limite};
-    return {t:x.t, texto:x.texto || TIPO_SEN[x.t].es};
+    const conIA = cfg.iaActiva && cfg.geminiKey;
+    return {t:x.t, texto:x.texto || TIPO_SEN[x.t].es, sig:x.texto ? '' : (conIA ? 'Leyendo…' : TIPO_SEN[x.t].es + ' (sin IA no se lee)')};
   }
   const tx = x.texto || '', tp = x.tipo || '';
   const num = x.valor != null ? +x.valor : ((tx.match(/(\d{2,3})/) || [])[1] ? +(tx.match(/(\d{2,3})/)[1]) : null);
@@ -2825,6 +3049,11 @@ function figura(P, cls, x, z, col){
   } else if (c.ani) {
     bloque(P, x - a, x + a, c.al * 0.4, c.al * 0.85, z + 0.3, z + c.la, col);
     bloque(P, x - a * 0.6, x + a * 0.6, c.al * 0.6, c.al, z, z + 0.4, col);
+  } else if (cls === 'van') {
+    bloque(P, x - a, x + a, 0.3, c.al, z + 0.9, z + c.la, col);
+    bloque(P, x - a, x + a, 0.3, 1.15, z, z + 0.95, tono(col, 0.9));
+    poli([P(x - a * 0.75, 1.2, z + 0.89), P(x + a * 0.75, 1.2, z + 0.89), P(x + a * 0.7, c.al - 0.25, z + 0.89), P(x - a * 0.7, c.al - 0.25, z + 0.89)], '#33404F');
+    luces(P, x, a, 0.75, z);
   } else if (cls === 'motorcycle' || cls === 'bicycle') {
     bloque(P, x - 0.18, x + 0.18, 0.25, 0.95, z, z + c.la, tono(col, 0.85));
     bloque(P, x - 0.25, x + 0.25, 0.95, 1.6, z + 0.6, z + 1.1, col);
@@ -2983,14 +3212,26 @@ function dibujar3D(){
   cielo.addColorStop(0, PAL.cielo[0]); cielo.addColorStop(1, PAL.cielo[1]);
   c3d.fillStyle = cielo; c3d.fillRect(0, 0, W, hz + 1);
   c3d.fillStyle = veg && modo === 'campo' ? PAL.tierra[veg] : PAL.suelo[modo]; c3d.fillRect(0, hz, W, H - hz);
-  // montes o perfil de ciudad al fondo
-  c3d.fillStyle = modo === 'ciudad' ? PAL.skyline : PAL.monte;
+  // al fondo: montañas (con la silueta real que ve la cámara), perfil de ciudad o llano
+  const fondoIA = ia.entorno && ahora - ia.entorno.t < 40000 ? ia.entorno.fondo : null;
+  const hayMontes = fondoIA === 'montanas' || (!fondoIA && escena.t && ahora - escena.t < 5000 && escena.montes);
+  const esCiudad = modo === 'ciudad' || fondoIA === 'ciudad';
+  const perf = escena.perfil && escena.t && ahora - escena.t < 5000 ? escena.perfil : null;
+  c3d.fillStyle = esCiudad ? PAL.skyline : PAL.monte;
   c3d.beginPath(); c3d.moveTo(0, hz);
   for (let x = 0; x <= W; x += 6) {
-    const h = modo === 'ciudad' ? (azar(Math.floor(x / 18)) * 22 + 6) : (Math.sin(x / W * 7) * 6 + Math.sin(x / W * 17 + 1) * 4 + 10);
+    let h;
+    if (esCiudad) h = azar(Math.floor(x / 18)) * 22 + 6;
+    else if (hayMontes && perf) {
+      // la parte central de la silueta de la cámara, estirada a lo ancho
+      const i = Math.floor(perf.length * (0.15 + 0.7 * x / W)); h = Math.max(4, Math.min(H * 0.22, perf[Math.min(perf.length - 1, i)] * H * 1.3));
+    } else if (hayMontes) h = Math.sin(x / W * 5) * 18 + Math.sin(x / W * 13 + 1) * 9 + 30;
+    else if (fondoIA === 'llano' || fondoIA === 'mar') h = 3;
+    else h = Math.sin(x / W * 7) * 6 + Math.sin(x / W * 17 + 1) * 4 + 10;
     c3d.lineTo(x, hz - h);
   }
   c3d.lineTo(W, hz); c3d.closePath(); c3d.fill();
+  if (fondoIA === 'mar') { c3d.fillStyle = tema.dia ? '#4F86B8' : '#13263A'; c3d.fillRect(0, hz - 3, W, 6); }
   // dónde vas dentro del carril: el mismo cálculo que las líneas de la cámara (en metros)
   const desp = carril.offM != null ? Math.max(-1.6, Math.min(1.6, carril.offM)) : (carril.off == null ? 0 : carril.off * 3.5);
   const geo = geometriaVia();
@@ -3006,6 +3247,18 @@ function dibujar3D(){
   if (modo === 'campo' && veg === 'cultivo') for (let w = Math.floor(odo3d / 40) * 40; w < odo3d + LEJOS; w += 40) for (const sx of [-1, 1]) {
     const z = w - odo3d; if (z + 40 < CERCA) continue;
     poli([P(fuera(sx, 2), 0.004, z), P(fuera(sx, 80), 0.004, z), P(fuera(sx, 80), 0.004, z + 40), P(fuera(sx, 2), 0.004, z + 40)], azar(w + sx) > 0.5 ? (tema.dia ? '#A6B85C' : '#1F2A18') : PAL.tierra.cultivo);
+  }
+  // el suelo de cada lado según lo que hay (bosque, campo, cultivo, monte, agua...)
+  const tipoLado = {'-1':paisajeLado('izq'), '1':paisajeLado('der')};
+  const SUELO_LADO = {bosque:PAL.tierra.bosque, arboles:PAL.tierra.prado, campo:PAL.tierra.prado, cultivo:PAL.tierra.cultivo, montana:PAL.tierra.monte, agua:tema.dia ? '#4F86B8' : '#13263A'};
+  for (const sx of [-1, 1]) {
+    const kL = sx < 0 ? 'izq' : 'der';
+    for (let w = Math.floor((odo3d + CERCA) / TRAMO) * TRAMO; w < odo3d + LEJOS; w += TRAMO) {
+      const t = ladoEn(kL, w), z0 = Math.max(0.5, CERCA, w - odo3d), z1 = Math.min(LEJOS, w + TRAMO - odo3d + 0.3);
+      if (z1 <= z0) continue;
+      if (t && SUELO_LADO[t]) tira(fuera(sx, modo === 'autovia' ? 3 : 0.5), fuera(sx, t === 'agua' ? 120 : 150), t === 'agua' ? 0.006 : 0.004, z0, z1, SUELO_LADO[t]);
+      if (t === 'pueblo' || t === 'ciudad') tira(fuera(sx, 0), fuera(sx, t === 'pueblo' ? 1.8 : 3.5), 0.01, z0, z1, PAL.acera);
+    }
   }
   // asfalto
   const near = P(0, 0, CERCA) || [0, H], far = P(0, 0, LEJOS) || [0, 0];
@@ -3068,6 +3321,7 @@ function dibujar3D(){
     for (let w = Math.floor((odo3d + CERCA) / pf) * pf; w < odo3d + 110; w += pf) {
       const z = w - odo3d; if (z < CERCA) continue;
       for (const sx of [-1, 1]) for (let c = 0; c < cols; c++) {
+        if (paisajeLado(sx < 0 ? 'izq' : 'der') && !/^(campo|cultivo|arboles)$/.test(paisajeLado(sx < 0 ? 'izq' : 'der'))) continue;
         const k = azar(w * 3 + c * 17 + sx), x = fuera(sx, desde + c * (veg === 'vina' ? 2.5 : 7) + (veg === 'bosque' || veg === 'monte' ? k * 5 : 0));
         if ((veg === 'bosque' || veg === 'monte') && k < (veg === 'monte' ? 0.6 : 0.3)) continue;
         cosas.push({z, d: veg === 'vina' ? () => cepa(P, x, z) : (veg === 'bosque' || veg === 'monte') ? () => pino(P, x, z, k) : () => olivo(P, x, z, k)});
@@ -3079,7 +3333,22 @@ function dibujar3D(){
     const z = w - odo3d, n = Math.round(w / paso);
     if (z < CERCA) continue;
     for (const sx of [-1, 1]) {
-      const k = azar(n * 2 + (sx > 0 ? 1 : 0));
+      const k = azar(n * 2 + (sx > 0 ? 1 : 0)), kL = sx < 0 ? 'izq' : 'der', t = ladoEn(kL, w);
+      if (t) {
+        // según lo que ve la cámara (o la IA) a ese lado
+        if (modo === 'autovia') cosas.push({z, d: () => farola(P, fuera(sx, 1.4), z, sx)});
+        const sub = Math.max(1, Math.round(paso / 8)), sep = modo === 'autovia' ? 6 : 1.5;
+        for (let j = 0; j < sub; j++) {
+          const zz = z + j * paso / sub, kk = azar(n * 7 + j * 3 + (sx > 0 ? 1 : 0)), t = ladoEn(kL, w + j * paso / sub);
+          if (t === 'pueblo') { if (j === 0) cosas.push({z:zz, d: () => casa(P, fuera(sx, 1.8), zz, kk, sx)}); }
+          else if (t === 'ciudad') { if (j === 0) cosas.push({z:zz, d: () => edificio(P, fuera(sx, 4.5), zz, kk, sx)}); }
+          else if (t === 'bosque') { for (let c = 0; c < 4; c++) { const kc = azar(n * 11 + j * 5 + c + (sx > 0 ? 50 : 0)); if (kc < 0.15) continue; const xx = fuera(sx, sep + c * 3.5 + kc * 2); cosas.push({z:zz + c, d: () => pino(P, xx, zz + c, kc)}); } }
+          else if (t === 'montana') { if (kk > 0.4) { const xx = fuera(sx, sep + 2 + kk * 8); cosas.push({z:zz, d: () => pino(P, xx, zz, kk)}); } }
+          else if (t === 'arboles') { if (kk > 0.45) { const xx = fuera(sx, sep + 1 + kk * 9); cosas.push({z:zz, d: () => arbol(P, xx, zz, kk)}); } }
+          // campo abierto / descampado / agua: no se pone nada encima (solo el suelo de su color)
+        }
+        continue;
+      }
       if (modo === 'autovia') {
         cosas.push({z, d: () => farola(P, fuera(sx, 1.4), z, sx)});
         if (!veg && k > 0.45) cosas.push({z:z + 12, d: () => arbol(P, fuera(sx, 9 + k * 10), z + 12, k)});
@@ -3097,7 +3366,14 @@ function dibujar3D(){
     }
   }
   // puente o gálibo delante
-  const pt = mapa.puente;
+  // objeto en la calzada (caja, rueda, piedra...)
+  if (obstaculo.d != null && performance.now() - obstaculo.t < 800 && obstaculo.n >= 3) {
+    const zo = obstaculo.d, xo = (obstaculo.x || 0) - desp;
+    cosas.push({z:zo, d: () => { bloque(P, xo - 0.45, xo + 0.45, 0, 0.6, zo, zo + 0.7, '#8A5A2B'); const q = P(xo, 1.4, zo); if (q) chips.push({x:q[0], y:q[1], txt:'Objeto · ' + Math.round(zo) + ' m', col:'#FF5A4E', pri:3}); }});
+  }
+  // puente: del mapa, o el que ve la cámara (aparece a unos 60 m y se acerca mientras avanzas)
+  if (carril.puenteCam && performance.now() - carril.puenteCam.t < 3000) { if (puenteCam.odo == null) puenteCam.odo = odo3d; } else if (puenteCam.odo != null && odo3d - puenteCam.odo > 70) puenteCam.odo = null;
+  const pt = mapa.puente || (puenteCam.odo != null && 60 - (odo3d - puenteCam.odo) > 2 ? {d:60 - (odo3d - puenteCam.odo), altura:null, nombre:'Puente'} : null);
   if (pt && pt.d < 160 && !(mapa.limitacion && mapa.limitacion.altura != null && mapa.limitacion.d < 160)) {
     const z = pt.d, hP = pt.altura != null ? pt.altura : 5.5;
     cosas.push({z:z + 8, d: () => {
@@ -3209,7 +3485,12 @@ function dibujar3D(){
     barraSenales(c3d, 0, cabenAlLado ? 112 : Math.max(112, bajo), W - 8, sz, ahora, 'der'); }
   // entorno abajo a la izquierda
   c3d.textAlign = 'left'; c3d.font = '600 11px system-ui, sans-serif';
-  const et = NOMBRE_ENTORNO[modo] + (veg && modo === 'campo' ? ' · ' + NOMBRE_VEG[veg] : (veg && modo === 'autovia' ? ' · entre ' + NOMBRE_VEG[veg] : '')) + (modo !== 'autovia' && mapa.lugar && mapa.lugar.nombre && (modo === 'pueblo' || modo === 'ciudad') ? ' · ' + mapa.lugar.nombre : '') + (tema.dia ? ' · día' : ' · noche');
+  const NOM_PAIS = {bosque:'bosque', arboles:'árboles', campo:'campo abierto', cultivo:'cultivos', pueblo:'casas', ciudad:'edificios', montana:'montaña', agua:'agua'};
+  const pI = ladoEn('izq', odo3d + 5), pD = ladoEn('der', odo3d + 5), fondoTxt = hayMontes ? ' · montañas al fondo' : (fondoIA === 'mar' ? ' · mar al fondo' : '');
+  // lo que hay a cada lado (si se sabe); si no, como antes
+  const et = (pI || pD)
+    ? NOMBRE_ENTORNO[modo] + ' · izq: ' + (NOM_PAIS[pI] || '¿?') + ' · der: ' + (NOM_PAIS[pD] || '¿?') + fondoTxt + (tema.dia ? ' · día' : ' · noche')
+    : NOMBRE_ENTORNO[modo] + (veg && modo === 'campo' ? ' · ' + NOMBRE_VEG[veg] : (veg && modo === 'autovia' ? ' · entre ' + NOMBRE_VEG[veg] : '')) + (modo !== 'autovia' && mapa.lugar && mapa.lugar.nombre && (modo === 'pueblo' || modo === 'ciudad') ? ' · ' + mapa.lugar.nombre : '') + (tema.dia ? ' · día' : ' · noche');
   const we = c3d.measureText(et).width + 14;
   c3d.fillStyle = 'rgba(11,14,19,.75)'; c3d.beginPath(); c3d.roundRect ? c3d.roundRect(8, H - 26, we, 19, 6) : c3d.rect(8, H - 26, we, 19); c3d.fill();
   c3d.fillStyle = '#B8C0CC'; c3d.fillText(et, 15, H - 12);
