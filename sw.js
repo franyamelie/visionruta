@@ -1,5 +1,5 @@
 // VisiónRuta – service worker
-const CACHE = 'visionruta-build-20261201-07';
+const CACHE = 'visionruta-build-20261201-08';
 const MODELOS = 'visionruta-modelos';
 const APP = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const EXTERNOS = ['cdn.jsdelivr.net', 'storage.googleapis.com', 'tfhub.dev', 'www.kaggle.com'];
@@ -17,7 +17,7 @@ self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   // La página: primero internet, si no hay, la guardada
   if (e.request.mode === 'navigate') {
-    e.respondWith(fetch(e.request).then(r => {
+    e.respondWith(fetch(e.request.url, {cache:'no-store'}).then(r => {
       const copia = r.clone(); caches.open(CACHE).then(c => c.put('./index.html', copia)); return r;
     }).catch(() => caches.match('./index.html')));
     return;

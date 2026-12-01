@@ -147,7 +147,7 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
 
 <script>
 'use strict';
-const BUILD = 'build-20261201-07';
+const BUILD = 'build-20261201-08';
 // Detector: YOLO11n (mucho más preciso que el anterior). El modelo va en tu propio repositorio (yolo11n.onnx)
 const URL_ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
 const MODELO_YOLO = 'yolo11n.onnx', TAM_YOLO = 416;
@@ -3452,6 +3452,34 @@ $('#bCerrarAjustes').onclick = () => $('#dlgAjustes').close();
 
 actualizarTema(performance.now(), true);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+/* ---------- aviso de versión nueva (sobre todo para el móvil, donde la app se queda abierta en memoria) ---------- */
+// Al abrir la app y cada vez que vuelves a ella, mira en internet qué versión hay subida. Si es otra, sale un botón
+// para actualizar (no se hace solo mientras vas conduciendo). Los modelos de la red neuronal no se vuelven a descargar.
+async function comprobarVersion(){
+  if (!navigator.onLine || location.protocol !== 'https:') return;
+  try {
+    const r = await fetch('./index.html?nc=' + Date.now(), {cache:'no-store'});
+    const m = (await r.text()).match(/const BUILD = '([^']+)'/);
+    if (!m || m[1] === BUILD) return;
+    let b = document.getElementById('nuevaVersion');
+    if (!b) {
+      b = document.createElement('button'); b.id = 'nuevaVersion'; b.type = 'button';
+      b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:90px;z-index:9999;background:#5BD48A;color:#04150B;border:0;border-radius:12px;padding:14px 20px;font:800 16px system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.4)';
+      b.onclick = async () => {
+        b.textContent = 'Actualizando…';
+        try { const ks = await caches.keys(); await Promise.all(ks.filter(k => k !== 'visionruta-modelos').map(k => caches.delete(k))); } catch(e) {}
+        try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(x => x.update())); } catch(e) {}
+        location.href = location.pathname + '?v=' + Date.now();
+      };
+      document.body.appendChild(b);
+    }
+    b.textContent = 'Hay una versión nueva (' + m[1].replace('build-', '') + ') · Pulsa para actualizar';
+  } catch(e) {}
+}
+comprobarVersion();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') comprobarVersion(); });
+setInterval(() => { if (!corriendo) comprobarVersion(); }, 10 * 60000);
 </script>
 </body>
 </html>
