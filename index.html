@@ -147,7 +147,7 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
 
 <script>
 'use strict';
-const BUILD = 'build-20261202-12';
+const BUILD = 'build-20261202-13';
 // Detector: YOLO11n (mucho más preciso que el anterior). El modelo va en tu propio repositorio (yolo11n.onnx)
 const URL_ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
 const MODELO_YOLO = 'yolo11n.onnx', TAM_YOLO = 416;
@@ -1116,7 +1116,7 @@ async function elegirModeloIA(){
 // Cuando la cámara ve un panel o una señal, se manda a Gemini solo ese trozo, ampliado: así lee lo que pone aunque sea pequeño
 const recLienzo = document.createElement('canvas'), recCtx = recLienzo.getContext('2d');
 async function analizarRecorte(sn){
-  ia.ocupado = true; ia.tUlt = performance.now(); sn.pedido = true; sn.intentos = (sn.intentos || 0) + 1; sn.anchoPedido = sn.box[2];
+  ia.ocupadoR = true; ia.tUltR = performance.now(); sn.pedido = true; sn.intentos = (sn.intentos || 0) + 1; sn.anchoPedido = sn.box[2];
   try {
     const modeloIA = await elegirModeloIA();
     const [bx, by, bw, bh] = sn.box, m = 0.35, x0 = Math.max(0, bx - bw * m), y0 = Math.max(0, by - bh * m);
@@ -1158,7 +1158,7 @@ async function analizarRecorte(sn){
     if (e.vacia || e instanceof SyntaxError) { ia.estado = 'IA: respuesta incompleta, reintentando'; ia.pausa = performance.now() + 1500; }
     if (sn.intentos < 4) sn.pedido = false; // se vuelve a pedir en cuanto se pueda
   }
-  ia.ocupado = false;
+  ia.ocupadoR = false;
 }
 async function analizarIA(){
   ia.ocupado = true; ia.tUlt = performance.now();
@@ -1282,20 +1282,24 @@ function bucle(t){
   }
   actualizarTema(performance.now());
   if (t - tFps > 1000) { fpsReal = nDet * 1000 / (t - tFps); nDet = 0; tFps = t; }
-  if (cfg.iaActiva && cfg.geminiKey && !ia.ocupado && t - ia.tUlt > cfg.iaIntervalo * 1000 && performance.now() > ia.pausa && navigator.onLine !== false) analizarIA();
+  if (cfg.iaActiva && cfg.geminiKey && !ia.ocupado && t - ia.tUlt > cfg.iaIntervalo * 1000 && performance.now() - (ia.tUltR || 0) > 2000 && performance.now() > ia.pausa && navigator.onLine !== false) analizarIA();
   const ahora = performance.now();
   for (const p of seguidos) if (ahora - p.visto >= 1200 && p.hits >= 3) comprobarAdelantado(p, ahora);
   seguidos = seguidos.filter(p => ahora - p.visto < 1200);
   // Solo cuenta lo que se ha visto varias veces seguidas (evita detecciones falsas sueltas)
   pistas = seguidos.filter(p => p.hits >= 2 && ahora - p.visto < 900);
   evaluarAvisos(ahora);
+  // pintar 60 veces por segundo no hace falta y le quita potencia al reconocimiento: unas 25 veces basta
+  if (t - tPintado < 38) return;
+  tPintado = t;
   dibujar(ahora);
   dibujar3D();
   pintarHud(ahora);
-  if (grabador && grabador.state === 'recording') componerGrabacion();
+  if (grabador && grabador.state === 'recording' && t - tGrab > 62) { tGrab = t; componerGrabacion(); }
 }
+let tPintado = 0, tGrab = 0;
 function ajustarLienzos(){
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const dpr = Math.min(1.5, window.devicePixelRatio || 1);
   for (const [cv, cx] of [[capa, ctx], [l3d, c3d]]) {
     const w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
@@ -2006,9 +2010,9 @@ function seguirSenales(cands, ahora){
   }
   senPistas = senPistas.filter(s => ahora - s.visto < 700);
   // una señal es buena si se ve en varias imágenes seguidas
-  senLocal = senPistas.filter(s => s.hits >= 4);
+  senLocal = senPistas.filter(s => s.hits >= 3);
   // la más grande sin leer (normalmente la más cercana): se manda ampliada a la IA
-  if (cfg.iaActiva && cfg.geminiKey && !ia.ocupado && performance.now() > ia.pausa && performance.now() - ia.tUlt > 1500 && navigator.onLine !== false) {
+  if (cfg.iaActiva && cfg.geminiKey && !ia.ocupadoR && performance.now() > ia.pausa && performance.now() - (ia.tUltR || 0) > 1200 && navigator.onLine !== false) {
     // se pide en cuanto mide 12 px; si no se pudo leer bien, se vuelve a pedir cuando se ha acercado (crece 1,6 veces)
     const listas = senLocal.filter(s => !s.limite && s.box[2] >= 12 && (!s.pedido || (!s.lectura && s.anchoPedido && s.box[2] > s.anchoPedido * 1.6 && (s.intentos || 0) < 4)));
     const sinLeer = listas.sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3])[0];
@@ -2036,7 +2040,7 @@ function seguirSenales(cands, ahora){
     ia.senales = ia.senales.slice(0, 6);
     // si la IA está puesta, que lea ya lo que pone (sin esperar a la siguiente foto)
     const conIA = cfg.iaActiva && cfg.geminiKey && navigator.onLine !== false;
-    if (conIA && !ia.ocupado && performance.now() > ia.pausa && performance.now() - ia.tUlt > 1500) { if (s.box[2] >= 12 && !s.pedido) analizarRecorte(s); else analizarIA(); }
+    if (conIA && performance.now() > ia.pausa) { if (s.box[2] >= 12 && !s.pedido && !ia.ocupadoR) analizarRecorte(s); else if (!ia.ocupado && performance.now() - ia.tUlt > 2500) analizarIA(); }
     if (T.voz && cfg.vozSenales) avisar('senal-' + s.t, T.voz + lado, 'info', conIA ? 6000 : 3000);
     else pitido('info');
   }
@@ -2955,8 +2959,15 @@ function barraSenales(c, x0, y0, W, s, ahora, alinear){
     c.save(); c.fillStyle = 'rgba(11,14,19,.55)'; c.beginPath(); c.roundRect ? c.roundRect(x - paso / 2 + 3, y0, paso - 6, s * 1.25 + 4, 8) : c.rect(x - paso / 2 + 3, y0, paso - 6, s * 1.25 + 4); c.fill(); c.restore();
     iconoSenal(c, x, y0 + s * 0.65, inf.t === 'panel' ? s * 0.95 : s, inf);
     // debajo: lo que significa (interpretación) o, si no hay, lo que pone
-    rotuloSenal(c, x, y0 + s * 1.3 + 6, paso - 10, (/Leyendo|sin IA/.test(inf.sig || '') ? inf.sig : (inf.t === 'panel' ? (inf.texto && inf.sig && inf.sig.toLowerCase() !== inf.texto.toLowerCase() ? inf.texto + '. ' + inf.sig : inf.texto || inf.sig) : (inf.texto || inf.sig))), inf.t === 'panel' ? 4 : 2);
+    // debajo de cada señal: lo que pone (corto, entero)
+    rotuloSenal(c, x, y0 + s * 1.3 + 6, paso - 6, /Leyendo|sin IA/.test(inf.sig || '') ? inf.sig : (inf.texto || inf.sig), 3);
     x += paso;
+  }
+  // y lo que significa la más nueva, en una franja ancha y sin cortar (para que se pueda leer entero)
+  const nueva = lista.find(({inf}) => inf.sig && !/Leyendo|sin IA/.test(inf.sig) && (!inf.texto || inf.sig.toLowerCase() !== inf.texto.toLowerCase()));
+  if (nueva) {
+    const an = Math.min(W - 16, 460), xc = alinear === 'der' ? x0 + W - an / 2 - 8 : x0 + an / 2 + 8;
+    rotuloSenal(c, xc, y0 + s * 1.3 + 6 + 3 * 15 + 12, an, (nueva.inf.texto ? nueva.inf.texto + ': ' : '') + nueva.inf.sig, 4);
   }
 }
 
@@ -3195,6 +3206,15 @@ function geometriaVia(){
   }
   if (!N) { N = 2; mi = 2; contrario = false; }
   N = Math.max(1, Math.min(6, N)); if (!mi || mi > N) mi = N;
+  // La pista más fiable de en qué carril vas es el tipo de tus líneas: la línea CONTINUA de la derecha es el borde
+  // de la calzada (vas por el carril derecho); la continua de la izquierda es la mediana (vas por el izquierdo).
+  // Si no se sabe, en sentido único se va por la derecha, que es lo normal.
+  if (!contrario && N > 1) {
+    const ld = carril.tipoR || (ia.carriles && ahora - ia.carriles.t < 20000 ? ia.carriles.der : null), li = carril.tipoL || (ia.carriles && ahora - ia.carriles.t < 20000 ? ia.carriles.izq : null);
+    if (ld === 'continua' && li !== 'continua') mi = N;
+    else if (li === 'continua' && ld !== 'continua') mi = 1;
+    else if (!(carril.cam && ahora - carril.cam.t < 5000 && carril.cam.N > carril.cam.mi)) mi = N; // la cámara no ve carriles a tu derecha
+  }
   const lineas = [];
   for (let j = 1; j < N; j++) {
     const x = (j - mi) * 3.5 + 1.75;
@@ -3222,10 +3242,10 @@ function rotondaDist(){
   if (rotonda.d0 == null) return null;
   const d = rotonda.d0 - (odo3d - rotonda.odo);
   // se olvida al pasarla o si hace mucho que se vio
-  if (d < -10 || performance.now() - rotonda.t > 60000) { rotonda.d0 = null; return null; }
+  if (d < -30 || performance.now() - rotonda.t > 60000) { rotonda.d0 = null; return null; }
   return d;
 }
-function esRotonda(l){ return l && (l.dibujo === 'rotonda' || /R-402|P-4\b/.test(l.codigo || '') || /rotonda|giratori/i.test((l.texto || '') + ' ' + (l.significado || ''))); }
+function esRotonda(l){ return l && (l.dibujo === 'rotonda' || /R-402|P-4\b/.test(l.codigo || '') || /rotonda|glorieta|giratori/i.test((l.texto || '') + ' ' + (l.significado || ''))); }
 function buscarRotondas(){
   for (const sn of senLocal) if (sn.lectura && !sn.rotOk) { sn.rotOk = 1; if (esRotonda(sn.lectura)) marcarRotonda(sn.d != null ? Math.max(30, sn.d + 40) : 80, 'señal'); }
   for (const sn of ia.senales) if (!sn.rotOk) { sn.rotOk = 1; if (esRotonda(sn)) marcarRotonda(80, 'señal'); }
@@ -3316,15 +3336,17 @@ function dibujar3D(){
   // ramal de salida o de incorporación (del mapa o el que ve la cámara)
   if (dRot != null && dRot < LEJOS - 10) {
     // la rotonda: anillo de asfalto con la isleta verde en medio y la línea blanca del borde
-    const R = 16, Ri = 8, zc = dRot + R, xc = -desp;
+    const R = 16, Ri = 8;
+    // al entrar, la rotonda se queda con la isleta a tu izquierda y tú circulas por el anillo
+    const dentro = dRot < 0 ? Math.min(1, -dRot / 8) : 0, zc = dRot < 0 ? Math.max(dRot + R, 2) : dRot + R, xc = -desp - dentro * (R + Ri) / 2;
     const disco = (r, col, y) => { const pts = []; for (let i = 0; i < 72; i++) { const a = i / 72 * 2 * Math.PI, z = Math.max(CERCA + 0.05, zc + r * Math.cos(a)); pts.push(P(xc + r * Math.sin(a), y, z)); }
       if (pts.some(q => !q)) return; c3d.beginPath(); pts.forEach(([x, y], i) => i ? c3d.lineTo(x, y) : c3d.moveTo(x, y)); c3d.closePath(); c3d.fillStyle = col; c3d.fill(); };
     // salidas de la rotonda (izquierda, enfrente y derecha)
     for (const ang of [-Math.PI / 2, 0, Math.PI / 2]) { const ex = Math.sin(ang), ez = Math.cos(ang);
       const bx = xc + ex * R, bz = zc + ez * R, px = ez * 3.2, pz = -ex * 3.2;
       poli([P(bx - px, 0.003, bz - pz), P(bx + px, 0.003, bz + pz), P(bx + px + ex * 30, 0.003, bz + pz + ez * 30), P(bx - px + ex * 30, 0.003, bz - pz + ez * 30)], PAL.asf[1]); }
-    disco(R + 0.45, '#E8ECF2', 0.004); disco(R, PAL.asf[1], 0.005);
-    disco(Ri + 0.45, '#E8ECF2', 0.006); disco(Ri, tema.dia ? '#7FB35A' : '#20361C', 0.007);
+    disco(R + 0.8, '#E8ECF2', 0.004); disco(R, PAL.asf[1], 0.005);
+    disco(Ri + 0.8, '#E8ECF2', 0.006); disco(Ri, tema.dia ? '#7FB35A' : '#3F7A3A', 0.007);
     const q = P(xc, 3, Math.max(CERCA + 1, zc - R));
     rotonda3D = q ? {x:q[0], y:q[1], txt:'Rotonda · ' + Math.max(0, Math.round(dRot / 5) * 5) + ' m'} : null;
   }
@@ -3398,29 +3420,29 @@ function dibujar3D(){
       const k = azar(n * 2 + (sx > 0 ? 1 : 0)), kL = sx < 0 ? 'izq' : 'der', t = ladoEn(kL, w);
       if (t) {
         // según lo que ve la cámara (o la IA) a ese lado
-        if (modo === 'autovia') cosas.push({z, d: () => farola(P, fuera(sx, 1.4), z, sx)});
+        if (modo === 'autovia') cosas.push({p:1, z, d: () => farola(P, fuera(sx, 1.4), z, sx)});
         const sub = Math.max(1, Math.round(paso / 8)), sep = modo === 'autovia' ? 6 : 1.5;
         for (let j = 0; j < sub; j++) {
           const zz = z + j * paso / sub, kk = azar(n * 7 + j * 3 + (sx > 0 ? 1 : 0)), t = ladoEn(kL, w + j * paso / sub);
-          if (t === 'pueblo') { if (j === 0) cosas.push({z:zz, d: () => casa(P, fuera(sx, 1.8), zz, kk, sx)}); }
-          else if (t === 'ciudad') { if (j === 0) cosas.push({z:zz, d: () => edificio(P, fuera(sx, 4.5), zz, kk, sx)}); }
-          else if (t === 'bosque') { for (let c = 0; c < 4; c++) { const kc = azar(n * 11 + j * 5 + c + (sx > 0 ? 50 : 0)); if (kc < 0.15) continue; const xx = fuera(sx, sep + c * 3.5 + kc * 2); cosas.push({z:zz + c, d: () => pino(P, xx, zz + c, kc)}); } }
-          else if (t === 'montana') { if (kk > 0.4) { const xx = fuera(sx, sep + 2 + kk * 8); cosas.push({z:zz, d: () => pino(P, xx, zz, kk)}); } }
-          else if (t === 'arboles') { if (kk > 0.45) { const xx = fuera(sx, sep + 1 + kk * 9); cosas.push({z:zz, d: () => arbol(P, xx, zz, kk)}); } }
+          if (t === 'pueblo') { if (j === 0) cosas.push({p:1, z:zz, d: () => casa(P, fuera(sx, 1.8), zz, kk, sx)}); }
+          else if (t === 'ciudad') { if (j === 0) cosas.push({p:1, z:zz, d: () => edificio(P, fuera(sx, 4.5), zz, kk, sx)}); }
+          else if (t === 'bosque') { for (let c = 0; c < 4; c++) { const kc = azar(n * 11 + j * 5 + c + (sx > 0 ? 50 : 0)); if (kc < 0.15) continue; const xx = fuera(sx, sep + c * 3.5 + kc * 2); cosas.push({p:1, z:zz + c, d: () => pino(P, xx, zz + c, kc)}); } }
+          else if (t === 'montana') { if (kk > 0.4) { const xx = fuera(sx, sep + 2 + kk * 8); cosas.push({p:1, z:zz, d: () => pino(P, xx, zz, kk)}); } }
+          else if (t === 'arboles') { if (kk > 0.45) { const xx = fuera(sx, sep + 1 + kk * 9); cosas.push({p:1, z:zz, d: () => arbol(P, xx, zz, kk)}); } }
           // campo abierto / descampado / agua: no se pone nada encima (solo el suelo de su color)
         }
         continue;
       }
       if (modo === 'autovia') {
-        cosas.push({z, d: () => farola(P, fuera(sx, 1.4), z, sx)});
-        if (!veg && k > 0.45) cosas.push({z:z + 12, d: () => arbol(P, fuera(sx, 9 + k * 10), z + 12, k)});
+        cosas.push({p:1, z, d: () => farola(P, fuera(sx, 1.4), z, sx)});
+        if (!veg && k > 0.45) cosas.push({p:1, z:z + 12, d: () => arbol(P, fuera(sx, 9 + k * 10), z + 12, k)});
       } else if (modo === 'pueblo') {
-        if (k > 0.04 || z < 30) cosas.push({z, d: () => casa(P, fuera(sx, 1.8), z, k, sx)});
-        else cosas.push({z, d: () => iglesia(P, fuera(sx, 1.8), z, sx)});
-        if (k > 0.75) cosas.push({z:z + 4, d: () => farola(P, fuera(sx, 0.6), z + 4, sx)});
+        if (k > 0.04 || z < 30) cosas.push({p:1, z, d: () => casa(P, fuera(sx, 1.8), z, k, sx)});
+        else cosas.push({p:1, z, d: () => iglesia(P, fuera(sx, 1.8), z, sx)});
+        if (k > 0.75) cosas.push({p:1, z:z + 4, d: () => farola(P, fuera(sx, 0.6), z + 4, sx)});
       } else if (modo === 'ciudad') {
-        cosas.push({z, d: () => edificio(P, fuera(sx, 4.5), z, k, sx)});
-        if (k > 0.5) cosas.push({z:z + 8, d: () => farola(P, fuera(sx, 0.8), z + 8, sx)});
+        cosas.push({p:1, z, d: () => edificio(P, fuera(sx, 4.5), z, k, sx)});
+        if (k > 0.5) cosas.push({p:1, z:z + 8, d: () => farola(P, fuera(sx, 0.8), z + 8, sx)});
       } else if (!veg || veg === 'prado' || veg === 'cultivo') {
         if (k > (veg === 'cultivo' ? 0.75 : 0.25)) cosas.push({z, d: () => arbol(P, fuera(sx, 2.5 + k * 9), z, k)});
         if (k > 0.7 && veg !== 'cultivo') cosas.push({z:z + 4, d: () => arbol(P, fuera(sx, 12 + k * 8), z + 4, 1 - k)});
@@ -3495,7 +3517,9 @@ function dibujar3D(){
     const col = p.semaforo === 'rojo' ? '#FF5A4E' : (p.semaforo === 'verde' ? '#5BD48A' : (p.semaforo === 'ámbar' ? '#F5A524' : '#8A96A8'));
     poste(lat, d, 3.0, col, {t:'semaforo', sem:p.semaforo}, 'Semáforo' + (p.semaforo ? ' ' + p.semaforo : ''));
   }
-  cosas.sort((a, b) => b.z - a.z).forEach(o => o.d());
+  // dentro de la rotonda no hay casas, árboles ni farolas: se quitan para que se vea bien
+  const enRot = o => o.p && dRot != null && o.z > dRot - 3 && o.z < dRot + 35;
+  cosas.filter(o => !enRot(o)).sort((a, b) => b.z - a.z).forEach(o => o.d());
   // bruma al fondo para dar profundidad
   const bruma = c3d.createLinearGradient(0, hz - 30, 0, hz + 40);
   bruma.addColorStop(0, 'rgba(' + PAL.bruma + ',0)'); bruma.addColorStop(0.45, 'rgba(' + PAL.bruma + ',.55)'); bruma.addColorStop(1, 'rgba(' + PAL.bruma + ',0)');
@@ -3599,7 +3623,7 @@ $('#bGrabar').onclick = () => {
     const tipos = ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
     const tipo = tipos.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
     componerGrabacion();
-    grabador = new MediaRecorder(grabLienzo.captureStream(25), Object.assign(tipo ? {mimeType:tipo} : {}, {videoBitsPerSecond:4000000})); trozos = [];
+    grabador = new MediaRecorder(grabLienzo.captureStream(16), Object.assign(tipo ? {mimeType:tipo} : {}, {videoBitsPerSecond:4000000})); trozos = [];
     grabador.ondataavailable = e => { if (e.data.size) trozos.push(e.data); };
     grabador.onstop = () => {
       $('#bGrabar').classList.remove('activo'); $('#txtGrabar').textContent = 'Grabar'; $('#puntoRec').style.display = 'none';
