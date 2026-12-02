@@ -147,7 +147,7 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
 
 <script>
 'use strict';
-const BUILD = 'build-20261202-13';
+const BUILD = 'build-20261202-14';
 // Detector: YOLO11n (mucho más preciso que el anterior). El modelo va en tu propio repositorio (yolo11n.onnx)
 const URL_ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
 const MODELO_YOLO = 'yolo11n.onnx', TAM_YOLO = 416;
@@ -2358,7 +2358,12 @@ function apuntarTramo(k, tipo, peso){
 }
 function ladoEn(k, w){
   const c = escena.celdas[k].get(Math.floor(w / TRAMO));
-  if (c) return Object.entries(c).sort((a, b) => b[1] - a[1])[0][0];
+  if (c) {
+    // casas y agua solo si se han visto al menos 2 veces en ese tramo (un reflejo suelto no pone una casa en el campo)
+    const orden = Object.entries(c).sort((a, b) => b[1] - a[1]);
+    for (const [t, n] of orden) if (n >= 2 || !/pueblo|ciudad|agua/.test(t)) return t;
+    return 'campo';
+  }
   // lo que aún no se ha visto (muy lejos): lo último que se ve a ese lado
   return paisajeLado(k);
 }
@@ -2391,7 +2396,7 @@ function analizarPaisaje(px, LW, LH, yH){
     const fC = cielo / tot, fV = verde / tot, fG = gris / tot, fB = bordesV / tot;
     // agua (río, lago, embalse, mar): justo por debajo del horizonte hay algo liso del color del cielo (lo refleja)
     let refl = 0, nr = 0;
-    for (let y = Math.round(yH + 2); y < Math.min(LH - 1, yH + LH * 0.07); y += 2) for (let x = x0; x < x1; x += 3) { nr++; const c = at(x, y); if (esCielo(c, x, y) && Math.max(...c) - Math.min(...c) > 12) refl++; }
+    for (let y = Math.round(yH + 2); y < Math.min(LH - 1, yH + LH * 0.07); y += 2) for (let x = x0; x < x1; x += 3) { nr++; const c = at(x, y); if (esCielo(c, x, y) && c[2] > c[0] + 12 && c[2] >= c[1]) refl++; /* agua: azulada, no la neblina clara del amanecer */ }
     const esAgua = nr > 20 && refl / nr > 0.4;
     // casas: esquinas y ventanas = bordes verticales largos (6 filas seguidas o más); el campo y los árboles no los tienen
     let largas = 0, cols = 0;
