@@ -147,7 +147,7 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
 
 <script>
 'use strict';
-const BUILD = 'build-20261206-16';
+const BUILD = 'build-20261209-17';
 // Detector: YOLO11n (mucho más preciso que el anterior). El modelo va en tu propio repositorio (yolo11n.onnx)
 const URL_ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
 const MODELO_YOLO = 'yolo11n.onnx', TAM_YOLO = 416;
@@ -3191,15 +3191,28 @@ function pistasUrbanas(ahora){
   while (marcasUrbanas.length && ahora - marcasUrbanas[0] > 30000) marcasUrbanas.shift();
   return marcasUrbanas.length;
 }
+// Cámara que se mueve sola, como en Tesla: más cerca en ciudad y despacio, más lejos y alta en autovía,
+// y gira un poco hacia dentro de las curvas. Todo con cambios suaves, sin saltos.
+const camDin = {k:1, yaw:0, t:0};
+function moverCamara(){
+  const ahora = performance.now(), dt = Math.min(0.5, (ahora - (camDin.t || ahora)) / 1000); camDin.t = ahora;
+  const v = velocidad() || 0, urbano = entorno.modo === 'pueblo' || entorno.modo === 'ciudad';
+  const kObj = urbano || v < 40 ? 0.78 : (v > 95 ? 1.18 : 0.9 + (v - 40) / 55 * 0.28);
+  let yObj = Math.atan2(curvaEn(35), 35) * 0.45; yObj = Math.max(-0.22, Math.min(0.22, yObj));
+  const a = 1 - Math.exp(-dt / 1.2), b = 1 - Math.exp(-dt / 0.6);
+  camDin.k += (kObj - camDin.k) * a; camDin.yaw += (yObj - camDin.yaw) * b;
+}
 function camara3D(W, H){
-  const alto = H / W > 0.9, muyAlto = H / W > 1.1;
+  const alto = H / W > 0.9, muyAlto = H / W > 1.1, K = camDin.k, cy0 = Math.cos(camDin.yaw), sy0 = Math.sin(camDin.yaw);
   // pantalla alta (3D grande en vertical): cámara virtual más cerca, para que tu coche quede abajo y se vea más carretera
   // como en la pantalla de Tesla: cámara alta y por detrás, tu coche pequeño abajo y mucha carretera por delante
-  const cam = {x:0, y:muyAlto ? 7.5 : (alto ? 7 : 6), z:muyAlto ? -16 : (alto ? -17 : -16)}, mira = muyAlto ? 26 : 32;
+  const cam = {x:0, y:(muyAlto ? 7.5 : (alto ? 7 : 6)) * K, z:(muyAlto ? -16 : (alto ? -17 : -16)) * K}, mira = (muyAlto ? 26 : 32) * K;
   const pitch = Math.atan2(cam.y, mira - cam.z), cp = Math.cos(pitch), sp = Math.sin(pitch);
   const f = muyAlto ? Math.min(W * 0.95, H * 0.8) : Math.min(W * 0.7, H * 1.15), cx = W / 2, cy = H * (muyAlto ? 0.3 : (alto ? 0.28 : 0.33));
   const P = (x, y, z) => {
-    const X = x - cam.x, Y = y - cam.y, Z = z - cam.z;
+    // giro hacia la curva alrededor de TU coche (así tu coche se queda en su sitio y la carretera se ve centrada)
+    const zr = z + 4.4, xg = x * cy0 - zr * sy0, zg = x * sy0 + zr * cy0 - 4.4;
+    const X = xg - cam.x, Y = y - cam.y, Z = zg - cam.z;
     const zc = Z * cp - Y * sp, yc = Y * cp + Z * sp;
     if (zc < 0.3) return null;
     return [cx + f * X / zc, cy - f * yc / zc, zc];
@@ -3462,6 +3475,7 @@ function dibujar3D(){
   actualizarEntorno(ahora);
   const v = velocidad(); odo3d += ((v || 0) / 3.6) * dt;
   actualizarCurva();
+  moverCamara();
   const P0 = camara3D(W, H), LEJOS = 160, CERCA = P0.cam.z + 1.2, modo = entorno.modo;
   // la carretera y lo que hay a sus lados siguen la curva; lo detectado ya viene medido en su sitio real
   const P = (x, y, z) => P0(x + curvaEn(z), y, z); P.f = P0.f; P.hz = P0.hz; P.cam = P0.cam;
@@ -3708,8 +3722,13 @@ function dibujar3D(){
     let col = PAL.vehiculo;
     if (c.per || c.ani) col = '#FF8A80';
     if (p === L) col = recien('colision') ? '#FF5A4E' : (recien('distancia') ? '#F5A524' : '#E8EEF5');
-    cosas.push({z:p.d, d: () => figura(P0, p.cls, p.lat, p.d, col)});
-    const top = P0(p.lat, (c.al || 1.5) + 0.5, p.d);
+    // posición suavizada: los vehículos se deslizan en vez de dar saltos de una detección a la siguiente
+    const tN = performance.now(), dtv = Math.min(0.5, (tN - (p.tV || tN)) / 1000); p.tV = tN;
+    if (p.dV == null || Math.abs(p.d - p.dV) > 25) { p.dV = p.d; p.latV = p.lat; }
+    else { const k = 1 - Math.exp(-dtv / 0.22); p.dV += (p.d - p.dV) * k; p.latV += (p.lat - p.latV) * k; }
+    const dD = p.dV, lD = p.latV;
+    cosas.push({z:dD, d: () => figura(P0, p.cls, lD, dD, col)});
+    const top = P0(lD, (c.al || 1.5) + 0.5, dD);
     if (top && (p.d < 60 || p === L)) chips.push({x:top[0], y:top[1], txt:c.es + (p.aparcado ? ' aparcado' : (p.luz === 'blanca' ? ' de frente' : '')) + ' · ' + Math.round(p.d) + ' m', col:c.col, pri:p === L ? 0 : p.d});
   }
   // señales vistas por la cámara y semáforos, en su sitio (distancia según su tamaño en la imagen)
