@@ -1,0 +1,200 @@
+name: Radares DGT
+
+# Cada día descarga la lista oficial de radares de la DGT (fijos, de tramo y tramos con radar móvil)
+# y la guarda en radares_dgt.json, que la app lee al abrirse. No hay que hacer nada a mano.
+on:
+  schedule:
+    - cron: "23 4 * * *"   # todos los días a las 4:23 (hora UTC)
+  workflow_dispatch:        # botón "Run workflow" por si se quiere lanzar a mano
+  push:
+    paths:
+      - ".github/workflows/radares-dgt.yml"   # y nada más subir este archivo, la primera vez
+
+permissions:
+  contents: write
+
+concurrency:
+  group: radares-dgt
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Preparar el programa que lee la lista
+        run: |
+          cat > "$RUNNER_TEMP/radares_dgt.py" <<'FIN_DEL_PROGRAMA'
+          #!/usr/bin/env python3
+          """Descarga la lista oficial de radares de la DGT y la deja en radares_dgt.json para la app.
+
+          Fuentes (punto de acceso nacional de la DGT, licencia Creative Commons Reconocimiento, "Dirección General de Tráfico"):
+            - radares fijos y de tramo:  PredefinedLocationsPublication/radares
+            - tramos vigilados con radar móvil (INVIVE): PredefinedLocationsPublication/tramos_invive
+          Si una descarga falla, se conserva lo que había de esa parte en el JSON anterior (nunca se borra la lista por un fallo).
+          Solo usa la biblioteca estándar de Python.
+          """
+          import datetime as dt
+          import json
+          import os
+          import sys
+          import urllib.request
+          import xml.etree.ElementTree as ET
+
+          RADARES = ("https://nap.dgt.es/datex2/dgt/PredefinedLocationsPublication/radares/content.xml",
+                     "https://infocar.dgt.es/datex2/dgt/PredefinedLocationsPublication/radares/content.xml")
+          INVIVE = ("https://nap.dgt.es/datex2/dgt/PredefinedLocationsPublication/tramos_invive/content.xml",
+                    "https://infocar.dgt.es/datex2/dgt/PredefinedLocationsPublication/tramos_invive/content.xml")
+          D = "{http://datex2.eu/schema/1_0/1_0}"
+          XSI = "{http://www.w3.org/2001/XMLSchema-instance}type"
+
+
+          def bajar(urls):
+              errores = []
+              for u in urls:
+                  try:
+                      req = urllib.request.Request(u, headers={"User-Agent": "VisionRuta-radares/1.0 (github.com/franyamelie/visionruta)"})
+                      with urllib.request.urlopen(req, timeout=120) as r:
+                          datos = r.read()
+                      if len(datos) < 1000:
+                          raise ValueError("respuesta demasiado corta (%d bytes)" % len(datos))
+                      return datos
+                  except Exception as e:  # se prueba el siguiente servidor
+                      errores.append("%s: %s" % (u, e))
+              raise OSError("; ".join(errores))
+
+
+          def txt(el, ruta):
+              if el is None:
+                  return None
+              f = el.find(ruta)
+              return f.text.strip() if f is not None and f.text and f.text.strip() else None
+
+
+          def coords(p):
+              return round(float(txt(p, D + "pointCoordinates/" + D + "latitude")), 6), round(float(txt(p, D + "pointCoordinates/" + D + "longitude")), 6)
+
+
+          def km(ref):
+              v = txt(ref, D + "referencePointDistance")
+              return round(float(v) / 1000, 2) if v else None
+
+
+          def publicado(raiz):
+              for e in raiz.iter(D + "publicationTime"):
+                  return (e.text or "").strip() or None
+              return None
+
+
+          def leer(xml):
+              """Devuelve (fijos, tramos, publicado). fijo: [lat, lon, carretera, km, sentido(+/-/'')];
+              tramo: [lat1, lon1, lat2, lon2, carretera, km1, km2]."""
+              raiz = ET.fromstring(xml)
+              fijos, tramos = [], []
+              for conj in raiz.iter(D + "predefinedLocationSet"):
+                  for loc in conj.findall(D + "predefinedLocation"):
+                      dentro = loc.find(D + "predefinedLocation")
+                      if dentro is None:
+                          continue
+                      tipo = (dentro.get(XSI) or "").split(":")[-1]
+                      try:
+                          if tipo == "Point":
+                              lat, lon = coords(dentro.find(D + "tpegpointLocation/" + D + "point"))
+                              ref = dentro.find(D + "referencePoint")
+                              rel = txt(ref, D + "directionRelative")
+                              fijos.append([lat, lon, txt(ref, D + "roadNumber") or "", km(ref), {"positive": "+", "negative": "-"}.get(rel, "")])
+                          elif tipo == "Linear":
+                              lin = dentro.find(D + "tpeglinearLocation")
+                              a, b = lin.find(D + "from"), lin.find(D + "to")
+                              if a is None or b is None:
+                                  continue
+                              p1, p2 = coords(a), coords(b)
+                              r1 = dentro.find(".//" + D + "referencePointPrimaryLocation/" + D + "referencePoint")
+                              r2 = dentro.find(".//" + D + "referencePointSecondaryLocation/" + D + "referencePoint")
+                              tramos.append([p1[0], p1[1], p2[0], p2[1], txt(r1, D + "roadNumber") or "", km(r1), km(r2)])
+                      except (TypeError, ValueError, AttributeError):
+                          continue  # una entrada mal formada no tira la lista entera
+              # solo puntos dentro de España (península, Baleares, Canarias, Ceuta y Melilla)
+              dentro_es = lambda la, lo: 27 <= la <= 44.5 and -18.5 <= lo <= 4.6
+              fijos = [f for f in fijos if dentro_es(f[0], f[1])]
+              tramos = [t for t in tramos if dentro_es(t[0], t[1]) and dentro_es(t[2], t[3])]
+              return fijos, tramos, publicado(raiz)
+
+
+          def main(salida, local_radares=None, local_invive=None):
+              antes = {}
+              if os.path.exists(salida):
+                  try:
+                      antes = json.load(open(salida, encoding="utf-8"))
+                  except Exception:
+                      antes = {}
+              nuevo = {"fuente": "Dirección General de Tráfico (DGT), datos abiertos nap.dgt.es, Creative Commons Reconocimiento",
+                       "descargado": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+              fallos = []
+              # radares fijos y de tramo
+              try:
+                  xml = open(local_radares, "rb").read() if local_radares else bajar(RADARES)
+                  fijos, tramos, pub = leer(xml)
+                  # si de pronto vienen muchos menos que antes (fichero cortado), no se fía
+                  if antes.get("fijos") and len(fijos) < 0.6 * len(antes["fijos"]):
+                      raise ValueError("solo %d radares fijos (antes %d): no se cambia" % (len(fijos), len(antes["fijos"])))
+                  if not fijos:
+                      raise ValueError("ningún radar fijo en el fichero")
+                  nuevo.update(fijos=fijos, tramos=tramos, publicadoRadares=pub)
+              except Exception as e:
+                  fallos.append("radares: %s" % e)
+                  for k in ("fijos", "tramos", "publicadoRadares"):
+                      if k in antes:
+                          nuevo[k] = antes[k]
+              # tramos con radar móvil
+              try:
+                  xml = open(local_invive, "rb").read() if local_invive else bajar(INVIVE)
+                  _, moviles, pub = leer(xml)
+                  if antes.get("moviles") and len(moviles) < 0.6 * len(antes["moviles"]):
+                      raise ValueError("solo %d tramos de radar móvil (antes %d): no se cambia" % (len(moviles), len(antes["moviles"])))
+                  if not moviles:
+                      raise ValueError("ningún tramo en el fichero")
+                  nuevo.update(moviles=moviles, publicadoMoviles=pub)
+              except Exception as e:
+                  fallos.append("radar móvil: %s" % e)
+                  for k in ("moviles", "publicadoMoviles"):
+                      if k in antes:
+                          nuevo[k] = antes[k]
+              if "fijos" not in nuevo:
+                  print("ERROR: no se ha podido descargar la lista de radares de la DGT:", "; ".join(fallos))
+                  return 1
+              if fallos:  # se avisa, pero se guarda lo bueno
+                  print("AVISO:", "; ".join(fallos))
+                  nuevo["avisos"] = fallos
+                  # la fecha de descarga solo avanza si los radares fijos se han bajado bien hoy
+                  if any(f.startswith("radares:") for f in fallos) and antes.get("descargado"):
+                      nuevo["descargado"] = antes["descargado"]
+              with open(salida, "w", encoding="utf-8") as f:
+                  json.dump(nuevo, f, ensure_ascii=False, separators=(",", ":"))
+              print("OK: %d radares fijos, %d tramos de radar, %d tramos con radar móvil" % (len(nuevo.get("fijos", [])), len(nuevo.get("tramos", [])), len(nuevo.get("moviles", []))))
+              return 0
+
+
+          if __name__ == "__main__":
+              a = sys.argv[1:]
+              sys.exit(main(a[0] if a else "radares_dgt.json", a[1] if len(a) > 1 else None, a[2] if len(a) > 2 else None))
+
+          FIN_DEL_PROGRAMA
+      - name: Descargar y convertir la lista de la DGT
+        run: python3 "$RUNNER_TEMP/radares_dgt.py" radares_dgt.json
+      - name: Guardar en el repositorio si ha cambiado
+        run: |
+          git config user.name "radares-dgt[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add radares_dgt.json
+          if git diff --cached --quiet; then
+            echo "Sin cambios"
+          else
+            git commit -m "Radares DGT: lista del $(date -u +%Y-%m-%d)"
+            git pull --rebase --autostash
+            git push
+          fi

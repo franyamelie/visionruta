@@ -147,7 +147,7 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
 
 <script>
 'use strict';
-const BUILD = 'build-20261209-17';
+const BUILD = 'build-20261212-5';
 // Detector: YOLO11n (mucho más preciso que el anterior). El modelo va en tu propio repositorio (yolo11n.onnx)
 const URL_ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
 const MODELO_YOLO = 'yolo11n.onnx', TAM_YOLO = 416;
@@ -391,7 +391,7 @@ $('#archivoVideo').onchange = async ev => {
   empezar();
 };
 function empezar(){
-  if (!mapa.radares.size) cargarRadares();
+  if (!mapa.radares.size) cargarRadares(); else actualizarDGT();
   $('#inicio').style.display = 'none';
   corriendo = true; pistas = []; seguidos = []; carril.L = carril.R = null; carril.offBase = null;
   pedirPantallaEncendida();
@@ -421,11 +421,16 @@ function iniciarGps(){
   if (!('geolocation' in navigator) || idGps != null) return;
   idGps = navigator.geolocation.watchPosition(p => {
     const ahora = Date.now(); let v = p.coords.speed;
+    // una posición muy imprecisa (dentro de un túnel, entre edificios) no se usa: da velocidades y vías falsas
+    if ((p.coords.accuracy || 0) > 60) return;
+    if (v != null && !isNaN(v) && (p.coords.accuracy || 0) > 35) v = null;
     // si el móvil no da la velocidad, se calcula con lo recorrido (solo con posiciones buenas y al menos 1 s de diferencia)
-    if ((v == null || isNaN(v)) && gps.ult && (p.coords.accuracy || 0) < 40) {
+    if ((v == null || isNaN(v)) && gps.ult && (p.coords.accuracy || 0) < 25) {
       const dt = (p.timestamp - gps.ult.t) / 1000;
       if (dt >= 1) v = distGeo(gps.ult.lat, gps.ult.lon, p.coords.latitude, p.coords.longitude) / dt;
     }
+    // un coche no gana ni pierde más de ~5 m/s en un segundo: un salto mayor es un fallo del GPS y se recorta
+    if (v != null && !isNaN(v) && gps.v != null && ahora - gps.t < 4000) { const dtv = Math.max(0.5, (ahora - gps.t) / 1000), v0 = gps.v / 3.6; v = Math.max(v0 - 9 * dtv, Math.min(v0 + 5 * dtv, v)); }
     if (v != null && !isNaN(v) && gps.v != null && ahora - gps.t < 4000) v = (gps.v / 3.6) * 0.4 + v * 0.6; // suavizado (sin retrasar mucho)
     if (v != null && v < 0.5) v = 0;
     if (p.coords.heading != null && !isNaN(p.coords.heading) && (v || 0) > 1.5) gps.rumbo = p.coords.heading;
@@ -538,8 +543,10 @@ function interpretarVia(w){
   else if (/_link$/.test(h)) tipo = 'enlace';
   else if (h === 'living_street') tipo = 'plataforma';
   else if (h === 'residential' || h === 'service' || h === 'pedestrian') tipo = 'urbana';
-  else if (h === 'trunk' && (t.oneway === 'yes' || t.dual_carriageway === 'yes') && +t.lanes >= 2) tipo = 'autovia';
-  else if (h === 'track' || /^(unpaved|gravel|dirt|ground|earth|sand|compacted|fine_gravel|grass|mud)$/.test(t.surface || '')) tipo = 'tierra';
+  // autovía: en el mapa como "trunk" de una sola dirección (doble calzada), o con matrícula de autovía (A-4, AP-7, A-92…)
+  else if (h === 'trunk' && (t.oneway === 'yes' || t.dual_carriageway === 'yes')) tipo = 'autovia';
+  else if (/^(trunk|primary|secondary)$/.test(h) && /^(A|AP|AG|AS|AC|AM|CM|EX|M|R|SE|MU|V|CV|GR|MA|CA|CO|HU|AL|BU|LE|VA|SA|ZA|PO|LU|OU)-\d+/.test(t.ref || '') && /^(A|AP)-/.test((t.ref || '').split(';')[0]) && t.oneway === 'yes') tipo = 'autovia';
+  else if (h === 'track' || (!/^(trunk|primary|secondary|motorway)/.test(h) && /^(unpaved|gravel|dirt|ground|earth|sand|compacted|fine_gravel|grass|mud)$/.test(t.surface || ''))) tipo = 'tierra';
   else tipo = 'convencional';
   // nombre concreto del tipo de vía, como en las señales españolas
   const clase = tipo === 'tierra' ? (h === 'track' ? 'Camino de tierra' : 'Carretera sin asfaltar')
@@ -566,10 +573,14 @@ function distSegmento(p, a, b){
   return {d:Math.hypot(ax + t * dx, ay + t * dy), rumbo:(Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360};
 }
 function posicionMapa(pos){
+  mapa.tFix = Date.now();
   if (!cfg.mapaActivo) return;
   const ahora = Date.now();
-  if (!mapa.pidiendo && (!mapa.posPet || distGeo(pos.lat, pos.lon, mapa.posPet.lat, mapa.posPet.lon) > 120 || (ahora - mapa.tPet > 25000 && distGeo(pos.lat, pos.lon, mapa.posPet.lat, mapa.posPet.lon) > 25))) pedirMapa(pos);
-  else if (mapa.ways) elegirVia(pos);
+  // se pide el mapa otra vez al alejarse (más espaciado a velocidad de autovía, para que el servidor no lo corte)
+  const v = velocidad(), dPet = mapa.posPet ? distGeo(pos.lat, pos.lon, mapa.posPet.lat, mapa.posPet.lon) : Infinity;
+  const umbral = v != null && v > 70 ? 600 : (v != null && v > 40 ? 300 : 150);
+  if (!mapa.pidiendo && ahora - (mapa.tFallo || 0) > 8000 && (!mapa.posPet || dPet > umbral || (ahora - mapa.tPet > 25000 && dPet > 25))) pedirMapa(pos);
+  if (mapa.ways) elegirVia(pos);
   radarDelante(pos);
   limitacionesDelante(pos);
   rutaDelante(pos);
@@ -603,10 +614,32 @@ function rutaDelante(pos){
   }
   // rotondas y túneles: SOLO los que están en tu propia carretera por delante (no los de otra vía cercana)
   const cm = caminoMapa(pos, 1500);
-  for (const w of cm ? mapa.rotondas || [] : []) {
-    if (mapa.viaW && mapa.viaW.id === w.id) continue;
-    const d = enMiCamino(cm, w.geometry, 14);
-    if (d != null && d > 20 && d < 900) cands.push({tipo:'rotonda', d, id:w.id, texto:'Rotonda'});
+  let rotMejor = null;
+  for (const w of mapa.rotondas || []) {
+    if (mapa.viaW && mapa.viaW.tags && /^(roundabout|circular)$/.test(mapa.viaW.tags.junction || '') && mismaRotonda(mapa.viaW, w)) continue; // ya estás dentro
+    let d = cm ? enMiCamino(cm, w.geometry, 14) : null;
+    // si el camino del mapa no llega (carretera troceada de forma rara), se mira lo que hay justo delante en tu dirección
+    if (d == null) {
+      const g = w.geometry, c = centroRotonda(rotondaEntera(w));
+      const dc = distGeo(pos.lat, pos.lon, c.lat, c.lon), ang = difAng(gps.rumbo, rumboGeo(pos.lat, pos.lon, c.lat, c.lon));
+      if (dc < 600 && dc > c.r + 15 && Math.sin(ang * Math.PI / 180) * dc < c.r + 12 && ang < 60) d = dc - c.r;
+      void g;
+    }
+    if (d != null && d > 5 && d < 900 && (!rotMejor || d < rotMejor.d)) rotMejor = {tipo:'rotonda', d, id:w.id, w, texto:'Rotonda'};
+  }
+  if (rotMejor) {
+    const inf = describirRotonda(rotMejor.w, pos);
+    if (inf) { rotMejor.info = inf; rotMejor.texto = 'Rotonda' + (inf.salidas.length ? ' con ' + inf.salidas.length + ' salidas' : ''); }
+    cands.push(rotMejor);
+  }
+  mapa.rotondaProx = rotMejor; mapa.tRot = Date.now();
+  // vas por un ramal de acceso que acaba en una autovía o autopista: a cuántos metros te incorporas
+  mapa.finEnlace = null;
+  if (mapa.via && mapa.via.tipo === 'enlace' && mapa.viaW && mapa.viaW.geometry && gps.rumbo != null) {
+    const g = mapa.viaW.geometry, fin = g[g.length - 1];
+    const dF = distGeo(pos.lat, pos.lon, fin.lat, fin.lon), angF = difAng(gps.rumbo, rumboGeo(pos.lat, pos.lon, fin.lat, fin.lon));
+    const llegaA = (mapa.ways || []).some(w => w !== mapa.viaW && w.tags && /^(motorway|trunk)$/.test(w.tags.highway) && w.geometry.some((q, i) => i > 0 && distSegmento(fin, w.geometry[i - 1], q).d < 40));
+    if (llegaA && dF < 400 && angF < 70) mapa.finEnlace = {d:dF};
   }
   for (const w of cm ? mapa.tuneles || [] : []) {
     if (mapa.via && w.id === mapa.via.id) continue;
@@ -619,7 +652,7 @@ function rutaDelante(pos){
   }
   cands.sort((a, b) => a.d - b.d);
   mapa.proximo = cands[0] || null;
-  mapa.ramal = cands.find(c => (c.tipo === 'salida' || c.tipo === 'incorporacion') && c.d < 600) || null;
+  mapa.ramal = cands.find(c => (c.tipo === 'salida' || c.tipo === 'incorporacion') && c.d < 600) || null; mapa.tRuta = Date.now();
   for (const c of cands) {
     const fase = c.d < 300 ? 2 : (c.d < (c.tipo === 'rotonda' ? 700 : 1000) ? 1 : 0);
     const k = c.tipo + c.id + ':' + fase;
@@ -630,7 +663,7 @@ function rutaDelante(pos){
 }
 async function pedirMapa(pos){
   mapa.pidiendo = true; mapa.posPet = pos; mapa.tPet = Date.now();
-  const q = '[out:json][timeout:15];(way(around:40,' + pos.lat + ',' + pos.lon + ')[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road|track|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"];' +
+  const q = '[out:json][timeout:15];way(around:1200,' + pos.lat + ',' + pos.lon + ')[junction~"^(roundabout|circular)$"]->.rot;node(w.rot)->.rn;(.rot;way(bn.rn)[highway];way(around:200,' + pos.lat + ',' + pos.lon + ')[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|road|track|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"];' +
     'way(around:1600,' + pos.lat + ',' + pos.lon + ')[highway~"^(motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"];way(around:300,' + pos.lat + ',' + pos.lon + ')[highway~"^(unclassified|residential|road)$"];node(around:8000,' + pos.lat + ',' + pos.lon + ')[highway=speed_camera];node(around:8000,' + pos.lat + ',' + pos.lon + ')[enforcement=maxspeed];' +
     'way(around:2500,' + pos.lat + ',' + pos.lon + ')[highway][~"^(maxheight|maxweight|maxwidth|maxlength|maxaxleload|maxheight:physical)$"~"."];node(around:2500,' + pos.lat + ',' + pos.lon + ')[~"^(maxheight|maxweight|maxwidth)$"~"."];' +
     (cfg.vehiculo !== 'turismo' ? 'way(around:1500,' + pos.lat + ',' + pos.lon + ')[highway][hgv~"^(no|destination|delivery)$"];' : '') +
@@ -661,28 +694,77 @@ async function pedirMapa(pos){
       if (claveHere()) await pedirHere(pos);
       elegirVia(gps.pos || pos); radarDelante(gps.pos || pos); limitacionesDelante(gps.pos || pos); rutaDelante(gps.pos || pos);
       break;
-    } catch(e) { mapa.estado = 'Mapa sin conexión'; }
+    } catch(e) { mapa.estado = 'Mapa sin conexión'; mapa.tFallo = Date.now(); }
   }
+  if (mapa.tMapa && Date.now() - mapa.tMapa < 1000) mapa.tFallo = 0;
   mapa.pidiendo = false;
+}
+// ¿Son la misma carretera? (OpenStreetMap trocea una carretera en muchos tramos con distinto número)
+function mismaCarretera(a, b){
+  if (!a || !b) return false;
+  if (a.id === b.id) return true;
+  const ta = a.tags || {}, tb = b.tags || {};
+  if (ta.ref && tb.ref) return ta.ref === tb.ref;
+  if (ta.name && tb.name) return ta.name === tb.name && (ta.highway || '').replace(/_link$/, '') === (tb.highway || '').replace(/_link$/, '');
+  return false;
+}
+// Penalización de un tramo para saber si vas por él: distancia + dirección + si cuadra con tu velocidad
+function penVia(w, pos){
+  const g = w.geometry, t = w.tags || {}, h = t.highway || '', v = velocidad();
+  let mejor = Infinity, seg = null;
+  for (let i = 1; i < g.length; i++) {
+    const s = distSegmento(pos, g[i - 1], g[i]);
+    let pen = s.d;
+    if (gps.rumbo != null && (v == null || v > 8)) {
+      const da = difAng(gps.rumbo, s.rumbo);
+      if (Math.min(da, 180 - da) > 35) pen += 30;
+      // por una vía de sentido único solo se va en su sentido
+      if ((t.oneway === 'yes' || h === 'motorway' || t.junction === 'roundabout') && da > 100) pen += 40;
+    }
+    if (pen < mejor) { mejor = pen; seg = s; }
+  }
+  if (h === 'service') mejor += 10;
+  // a buena velocidad no vas por un camino de tierra, una vía de servicio ni una calle: la carretera de al lado gana
+  const tierra = h === 'track' || /^(unpaved|gravel|dirt|ground|earth|sand|compacted|fine_gravel|grass|mud)$/.test(t.surface || '');
+  if (v != null) {
+    if (tierra && v > 45) mejor += 60;
+    if (h === 'service' && v > 50) mejor += 30;
+    if ((h === 'residential' || h === 'living_street') && v > 80) mejor += 25;
+    if (/^(motorway|trunk)$/.test(h) && v < 25) mejor += 8;
+  }
+  return {pen:mejor, seg};
 }
 function elegirVia(pos){
   let mejor = null, mejorP = Infinity, mejorSeg = null;
   for (const w of mapa.ways || []) {
-    const g = w.geometry;
-    for (let i = 1; i < g.length; i++) {
-      const s = distSegmento(pos, g[i - 1], g[i]);
-      let pen = s.d;
-      if (gps.rumbo != null) { const da = difAng(gps.rumbo, s.rumbo); if (Math.min(da, 180 - da) > 35) pen += 30; }
-      if (w.tags && w.tags.highway === 'service') pen += 10;
-      if (pen < mejorP) { mejorP = pen; mejor = w; mejorSeg = s; }
-    }
+    const r = penVia(w, pos);
+    if (r.pen < mejorP) { mejorP = r.pen; mejor = w; mejorSeg = r.seg; }
   }
-  // en las de doble sentido, el límite y los carriles que valen son los de TU sentido
+  // NO se salta de vía por un fallo del GPS: la vía por la que ibas se mantiene mientras siga cerca,
+  // y solo se cambia a otra carretera si gana claramente durante 3 posiciones seguidas
+  const actual = mapa.viaW && (mapa.ways || []).find(w => w.id === mapa.viaW.id) || mapa.viaW;
+  const ahoraMs = Date.now();
+  if (actual && mejor && !mismaCarretera(actual, mejor)) {
+    const ra = penVia(actual, pos);
+    if (ra.pen < 45 && !(mejorP + 10 < ra.pen)) { mejor = actual; mejorP = ra.pen; mejorSeg = ra.seg; mapa.candVia = null; }
+    else {
+      if (!mapa.candVia || !mismaCarretera(mapa.candVia.w, mejor)) mapa.candVia = {w:mejor, n:0};
+      mapa.candVia.n++;
+      if (mapa.candVia.n < 3 && ra.pen < 60) { mejor = actual; mejorP = ra.pen; mejorSeg = ra.seg; }
+      else mapa.candVia = null;
+    }
+  } else mapa.candVia = null;
+  // si un momento no hay ninguna vía cerca (GPS que se va), se mantiene la de antes unos segundos
+  if (!(mejor && mejorP < 45)) {
+    if (mapa.via && ahoraMs - (mapa.tViaOk || 0) < 8000) return;
+  } else mapa.tViaOk = ahoraMs;
+  // en las de doble sentido, el límite y los carriles que valen son los de TU sentido (sin tocar los datos del mapa)
   if (mejor && mejorP < 45 && mejor.tags && !mejor.tags.oneway && (mejor.tags['maxspeed:forward'] || mejor.tags['maxspeed:backward']) && gps.rumbo != null && mejorSeg) {
-    const aFavor = difAng(gps.rumbo, mejorSeg.rumbo) < 90, t = mejor.tags;
+    const aFavor = difAng(gps.rumbo, mejorSeg.rumbo) < 90, t = Object.assign({}, mejor.tags);
     const lim = aFavor ? t['maxspeed:forward'] : t['maxspeed:backward'];
     if (lim) t.maxspeed = lim;
     const ln = aFavor ? t['lanes:forward'] : t['lanes:backward']; if (ln) t['lanes:forward'] = ln;
+    mejor = Object.assign({}, mejor, {tags:t});
   }
   const nueva = mejor && mejorP < 45 ? interpretarVia(mejor) : null;
   // HERE marca qué tramos son urbanos (dentro de poblado)
@@ -693,13 +775,16 @@ function elegirVia(pos){
     nueva.tipo = 'urbana'; nueva.gen = limiteGenerico('urbana', nueva.porSentido || 1);
     if (nueva.nombre === NOMBRE_TIPO.convencional) nueva.nombre = NOMBRE_TIPO.urbana;
   }
-  if (nueva && mapa.via && nueva.id !== mapa.via.id && ia.limite) ia.limite = null; // cambias de vía: la señal anterior deja de valer
+  // cambias de carretera de verdad: la señal anterior deja de valer (un tramo nuevo de la MISMA carretera no la borra)
+  if (nueva && mapa.viaW && !mismaCarretera(mapa.viaW, mejor) && ia.limite) ia.limite = null;
+  if (nueva && mapa.via && !mismaCarretera(mapa.viaW, mejor)) mapa.tCambioVia = ahoraMs;
   mapa.via = nueva; mapa.viaW = nueva ? mejor : null;
+  if (nueva && mejor && mejor.tags && /^(motorway|trunk|primary)_link$/.test(mejor.tags.highway || '')) mapa.tEnlace = Date.now(); // para saber que vienes de un ramal de acceso
 }
 // Radares: los de OpenStreetMap se van guardando en el móvil (así se conocen aunque no haya cobertura) y se suman los que añadas tú
 function guardarRadares(){
   try {
-    const todos = [...mapa.radares.values()].filter(r => !r.mio).slice(-4000);
+    const todos = [...mapa.radares.values()].filter(r => !r.mio && !r.dgt).slice(-4000);
     localStorage.setItem('vr_radares', JSON.stringify(todos.map(r => [r.id, +r.lat.toFixed(5), +r.lon.toFixed(5), r.max || 0, r.dir || ''])));
     localStorage.setItem('vr_misRadares', JSON.stringify([...mapa.radares.values()].filter(r => r.mio)));
   } catch(e) {}
@@ -707,7 +792,42 @@ function guardarRadares(){
 function cargarRadares(){
   try { for (const [id, lat, lon, max, dir] of JSON.parse(localStorage.getItem('vr_radares') || '[]')) mapa.radares.set(id, {id, lat, lon, max:max || null, dir:dir || null}); } catch(e) {}
   try { for (const r of JSON.parse(localStorage.getItem('vr_misRadares') || '[]')) mapa.radares.set(r.id, r); } catch(e) {}
+  try { const t = localStorage.getItem('vr_dgt'); if (t) aplicarDGT(JSON.parse(t)); } catch(e) {}
+  actualizarDGT();
 }
+// Lista oficial de radares de la DGT. Se descarga sola cada día en GitHub (herramientas/radares_dgt.py) y se guarda
+// junto a la app como radares_dgt.json; aquí se lee al abrir (y cada 6 horas) y se guarda en el móvil para ir sin cobertura.
+function aplicarDGT(j){
+  if (!j || !Array.isArray(j.fijos)) return;
+  for (const id of [...mapa.radares.keys()]) if (String(id).startsWith('dgt')) mapa.radares.delete(id);
+  j.fijos.forEach((f, i) => mapa.radares.set('dgtf' + i, {id:'dgtf' + i, lat:f[0], lon:f[1], max:null, dir:null, dgt:true, ref:f[2], km:f[3]}));
+  (j.tramos || []).forEach((t, i) => {
+    mapa.radares.set('dgtt' + i + 'a', {id:'dgtt' + i + 'a', lat:t[0], lon:t[1], max:null, dir:null, dgt:true, ref:t[4], par:i});
+    mapa.radares.set('dgtt' + i + 'b', {id:'dgtt' + i + 'b', lat:t[2], lon:t[3], max:null, dir:null, dgt:true, ref:t[4], par:i});
+  });
+  mapa.zonasMovil = (j.moviles || []).map(m => ({a:{lat:m[0], lon:m[1]}, b:{lat:m[2], lon:m[3]}, ref:m[4] || ''}));
+  mapa.dgt = {fijos:j.fijos.length, tramos:(j.tramos || []).length, moviles:mapa.zonasMovil.length, descargado:j.descargado || null, publicado:j.publicadoRadares || null};
+}
+async function actualizarDGT(){
+  if (Date.now() - (mapa.tPideDGT || 0) < 6 * 3600000) return;
+  mapa.tPideDGT = Date.now();
+  try {
+    // del repositorio directamente (se ve al momento de guardarse) y, si no, la copia publicada junto a la app
+    for (const url of ['https://raw.githubusercontent.com/franyamelie/visionruta/main/radares_dgt.json', 'radares_dgt.json']) {
+      try {
+        const r = await fetch(url + '?t=' + Date.now(), {cache:'no-store'});
+        if (!r.ok) continue;
+        const txt = await r.text(), j = JSON.parse(txt);
+        if (Array.isArray(j.fijos) && j.fijos.length && (!mapa.dgt || !mapa.dgt.descargado || !j.descargado || j.descargado >= mapa.dgt.descargado)) { aplicarDGT(j); try { localStorage.setItem('vr_dgt', txt); } catch(e) {} }
+        break;
+      } catch(e) {}
+    }
+  } catch(e) {}
+  // si la lista lleva tiempo sin renovarse (la descarga diaria de GitHub se ha parado), se avisa una vez
+  const dias = mapa.dgt && mapa.dgt.descargado ? (Date.now() - Date.parse(mapa.dgt.descargado)) / 86400000 : null;
+  if (dias != null && dias > 15) avisar('dgtVieja', 'La lista de radares de la DGT tiene ' + Math.floor(dias) + ' días sin actualizar', 'info', 0);
+}
+
 function anadirRadarAqui(){
   if (!gps.pos) { avisar('miRadar', 'Sin GPS: no sé dónde estás', 'info', 0); return; }
   const lim = (limiteActual() || {}).v || null, id = 'mio' + Date.now();
@@ -715,22 +835,106 @@ function anadirRadarAqui(){
   guardarRadares();
   avisar('miRadar', 'Radar guardado aquí' + (lim ? ', límite ' + lim : ''), 'info', 0);
 }
+// Radares que vienen por delante. Con el mapa: se sigue TU carretera (sus curvas y la que sigue) y solo cuentan los radares
+// que están junto a ella (no los de una carretera paralela ni, en autovía, los del otro sentido); la distancia es la que
+// vas a recorrer, no en línea recta. Sin mapa: los que están delante en la dirección en que vas.
 function radarDelante(pos){
   mapa.radar = null;
   if (gps.rumbo == null) return;
-  let mejor = null;
+  const ahora = Date.now(), cm = caminoMapa(pos, 1600);
+  const candidatos = [];
   for (const r of mapa.radares.values()) {
-    const d = distGeo(pos.lat, pos.lon, r.lat, r.lon);
-    if (d > 1500 || d < 15) continue;
-    if (difAng(gps.rumbo, rumboGeo(pos.lat, pos.lon, r.lat, r.lon)) > 30) continue;
-    if (!mejor || d < mejor.d) mejor = {...r, d};
+    const dRecta = distGeo(pos.lat, pos.lon, r.lat, r.lon);
+    if (dRecta > 1600) continue;
+    if (r.dir != null && r.dir !== '' && !isNaN(+r.dir) && difAng(gps.rumbo, +r.dir) > 60) continue; // radar que mira al otro sentido (dato de OpenStreetMap)
+    let d = null;
+    if (cm) {
+      const C = cm.camino, q = cm.loc(r);
+      let s = 0, s0 = null, sR = null, lat = null, md0 = Infinity, mdR = Infinity;
+      for (let j = 1; j < C.length; j++) {
+        const ax = C[j - 1][0], az = C[j - 1][1], ex = C[j][0] - ax, ez = C[j][1] - az, l = Math.hypot(ex, ez) || 1e-9;
+        // tú (el origen) sobre el camino
+        let t = Math.max(0, Math.min(1, -(ax * ex + az * ez) / (l * l))), dd = Math.hypot(ax + ex * t, az + ez * t);
+        if (dd < md0) { md0 = dd; s0 = s + t * l; }
+        // el radar sobre el camino, y a qué lado queda (+ derecha)
+        t = Math.max(0, Math.min(1, ((q[0] - ax) * ex + (q[1] - az) * ez) / (l * l))); dd = Math.hypot(ax + ex * t - q[0], az + ez * t - q[1]);
+        if (dd < mdR) { mdR = dd; sR = s + t * l; lat = (ez * (q[0] - ax) - ex * (q[1] - az)) / l; }
+        s += l;
+      }
+      if (sR == null || s0 == null) continue;
+      // junto a tu carretera: hasta 30 m (las coordenadas oficiales tienen unos metros de error); en una vía de un solo
+      // sentido (autovía) no vale lo que queda a más de 10 m a tu izquierda: es la otra calzada
+      const unSentido = mapa.via && mapa.via.oneway;
+      if (mdR <= 30) { if (unSentido && lat < -10) continue; d = sR - s0; }
+      // más allá de donde llega el mapa por delante (tras una rotonda o un cruce no se sabe por dónde irás):
+      // se mira como antes, si está delante en la dirección en que vas
+      else if (sR > s - 10 && difAng(gps.rumbo, rumboGeo(pos.lat, pos.lon, r.lat, r.lon)) <= 20 && !radarSentidoContrario(r)) d = dRecta;
+      else continue;
+    } else {
+      if (difAng(gps.rumbo, rumboGeo(pos.lat, pos.lon, r.lat, r.lon)) > 20) continue;
+      d = dRecta;
+    }
+    if (d == null || d < 15 || d > 1500) continue;
+    candidatos.push({...r, d});
   }
+  candidatos.sort((a, b) => a.d - b.d);
+  // el mismo radar puede estar dos veces (lista de la DGT y OpenStreetMap): se toma uno, con el límite que se conozca
+  let mejor = candidatos[0] || null;
+  if (mejor && mejor.max == null) { const otro = candidatos.find(o => o !== mejor && o.max != null && distGeo(o.lat, o.lon, mejor.lat, mejor.lon) < 60); if (otro) mejor = {...mejor, max:otro.max}; }
   mapa.radar = mejor;
-  if (mejor && cfg.avRadar) {
-    const lim = mejor.max || (limiteActual() || {}).v;
-    const fase = mejor.d < 350 ? 2 : (mejor.d < 900 ? 1 : 0);
-    const k = mejor.id + ':' + fase;
-    if (fase && !mapa.avisados[k]) { mapa.avisados[k] = 1; avisar('radar' + fase, 'Radar a ' + Math.round(mejor.d / 50) * 50 + ' metros' + (lim ? ', límite ' + lim : ''), 'aviso', 0); }
+  // radar de tramo: al pasar por una de sus cámaras se entra en el tramo; la otra cámara es el final
+  if (mejor && mejor.par != null && mejor.d < 60) mapa.tramoDentro = {par:mejor.par, id:mejor.id, t:ahora};
+  if (mapa.tramoDentro && ahora - mapa.tramoDentro.t > 30 * 60000) mapa.tramoDentro = null;
+  // se avisa de cada radar que viene (no solo del más cercano: dos seguidos se dicen los dos)
+  if (cfg.avRadar) for (const c0 of candidatos.slice(0, 4)) {
+    let c = c0;
+    // de un radar de tramo, primero se dice la cámara de entrada (la más cercana); la otra, cuando ya estás dentro
+    if (c.par != null && candidatos.some(o => o !== c0 && o.par === c.par && o.d < c.d)) continue;
+    if (c.max == null) { const otro = candidatos.find(o => o !== c && o.max != null && distGeo(o.lat, o.lon, c.lat, c.lon) < 60); if (otro) c = {...c, max:otro.max}; }
+    const fase = c.d < 350 ? 2 : (c.d < 900 ? 1 : 0);
+    if (!fase) continue;
+    // no se repite el aviso del mismo sitio (aunque venga de dos listas) en 20 minutos
+    const avP = mapa.avisosRadar || (mapa.avisosRadar = []);
+    while (avP.length && ahora - avP[0].t > 20 * 60000) avP.shift();
+    if (avP.some(q => q.fase === fase && distGeo(q.lat, q.lon, c.lat, c.lon) < 80)) continue;
+    avP.push({fase, lat:c.lat, lon:c.lon, t:ahora});
+    // límite: el del radar si se conoce; si no, el de la vía, pero solo ya cerca (de lejos puede cambiar antes de llegar)
+    const lim = c.max || (fase === 2 ? (limiteActual() || {}).v : null);
+    const fin = c.par != null && mapa.tramoDentro && mapa.tramoDentro.par === c.par && mapa.tramoDentro.id !== c.id;
+    const que = fin ? 'Fin del radar de tramo' : (c.par != null ? 'Radar de tramo' : 'Radar');
+    avisar('radar' + fase + c.id, que + ' a ' + Math.round(c.d / 50) * 50 + ' metros' + (lim && !fin ? ', límite ' + lim : ''), 'aviso', 0);
+    break; // uno cada vez: el siguiente, en la próxima posición (así no se pisan las voces)
+  }
+  movilDelante(pos, cm);
+}
+// ¿El radar está junto a una vía de un solo sentido que va al revés que tú? (la otra calzada de una autovía)
+function radarSentidoContrario(r){
+  let mejor = null;
+  for (const w of mapa.ways || []) {
+    const g = w.geometry; if (!g || g.length < 2) continue;
+    for (let i = 1; i < g.length; i++) { const q = distSegmento(r, g[i - 1], g[i]); if (q.d < 40 && (!mejor || q.d < mejor.d)) mejor = {d:q.d, w, rumbo:rumboGeo(g[i - 1].lat, g[i - 1].lon, g[i].lat, g[i].lon)}; }
+  }
+  if (!mejor) return false;
+  const t = mejor.w.tags || {}, unSentido = t.oneway === 'yes' || /^motorway/.test(t.highway || '');
+  return unSentido && difAng(gps.rumbo, mejor.rumbo) > 100;
+}
+// Tramos donde la DGT pone radares móviles: se avisa al llegar a uno (una vez cada 20 minutos por tramo)
+function movilDelante(pos, cm){
+  mapa.tramoMovil = null;
+  if (!cfg.avRadar || !mapa.zonasMovil || !mapa.zonasMovil.length) return;
+  const ahora = Date.now();
+  for (const z of mapa.zonasMovil) {
+    // cerca de alguno de sus extremos, o entre ellos (el tramo va de uno a otro por la carretera)
+    const dA = distGeo(pos.lat, pos.lon, z.a.lat, z.a.lon), dB = distGeo(pos.lat, pos.lon, z.b.lat, z.b.lon), largo = distGeo(z.a.lat, z.a.lon, z.b.lat, z.b.lon);
+    const dentro = dA + dB < largo * 1.15 + 150;
+    if (!dentro && Math.min(dA, dB) > 600) continue;
+    // que sea tu carretera: con el mapa, la referencia de la vía (N-432, A-44…) tiene que coincidir
+    const ref = mapa.viaW && mapa.viaW.tags ? (mapa.viaW.tags.ref || '') : '';
+    if (cm && z.ref && ref && !ref.split(/[;,]/).map(x => x.trim()).includes(z.ref)) continue;
+    if (cm && z.ref && !ref) continue;
+    mapa.tramoMovil = {ref:z.ref, dentro};
+    if (dentro && ahora - (z.tAviso || 0) > 20 * 60000) { z.tAviso = ahora; avisar('radarMovil', 'Tramo vigilado con radar móvil' + (z.ref ? ' en la ' + z.ref : ''), 'info', 0); }
+    break;
   }
 }
 function limiteActual(){
@@ -872,7 +1076,7 @@ function limitacionesDelante(pos){
   for (const c of cands) c.mal = cfg.vehiculo === 'turismo' ? [] : problemas(c);
   cands.sort((a, b) => (b.mal.length ? 1 : 0) - (a.mal.length ? 1 : 0) || a.d - b.d);
   const l = cands[0]; if (!l) return;
-  mapa.limitacion = l;
+  mapa.limitacion = l; if (l) l.t = Date.now();
   if (!cfg.avLimitaciones || (cfg.vehiculo === 'turismo' && !l.mal.length)) return;
   const fase = l.d < 400 ? 2 : (l.d < 1500 ? 1 : 0);
   const k = Math.round(l.d / 300) + describir(l) + ':' + fase;
@@ -894,7 +1098,12 @@ function puenteDelante(pos){
       if (cm.ids.includes(w.id)) continue; // el puente por el que vas tú no cuenta
       const g = w.geometry.map(cm.loc), C = cm.camino, cum = [0];
       for (let j = 1; j < C.length; j++) cum.push(cum[j - 1] + Math.hypot(C[j][0] - C[j - 1][0], C[j][1] - C[j - 1][1]));
-      let s0 = 0, md0 = Infinity; for (let j = 0; j < C.length; j++) { const dd = Math.hypot(C[j][0], C[j][1]); if (dd < md0) { md0 = dd; s0 = cum[j] - Math.max(0, C[j][1]); } }
+      // dónde estás TÚ sobre ese camino: proyección exacta sobre el tramo más cercano (antes se tomaba el nodo más cercano,
+      // y con nodos cada 20-100 m la distancia al puente salía con hasta decenas de metros de error)
+      let s0 = 0, md0 = Infinity;
+      for (let j = 1; j < C.length; j++) { const ax = C[j - 1][0], az = C[j - 1][1], ex = C[j][0] - ax, ez = C[j][1] - az, l2 = ex * ex + ez * ez || 1e-9;
+        const tt = Math.max(0, Math.min(1, -(ax * ex + az * ez) / l2)), px2 = ax + ex * tt, pz2 = az + ez * tt, dd = Math.hypot(px2, pz2);
+        if (dd < md0) { md0 = dd; s0 = cum[j - 1] + tt * Math.sqrt(l2); } }
       for (let j = 1; j < cm.camino.length; j++) {
         const [ax, az] = cm.camino[j - 1], [bx, bz] = cm.camino[j], ex1 = bx - ax, ez1 = bz - az, lseg = Math.hypot(ex1, ez1);
         for (let i = 1; i < g.length; i++) {
@@ -923,7 +1132,7 @@ function puenteDelante(pos){
   // la altura libre suele estar en el tramo de tu carretera que pasa por debajo
   let alt = leerMetros(t['maxheight:physical'] || t.maxheight);
   for (const e of mapa.restr || []) if (alt == null && e.type === 'way' && e.geometry && mapa.via && e.id === mapa.via.id) alt = leerMetros(e.tags['maxheight:physical'] || e.tags.maxheight);
-  mapa.puente = {d:mejor.d, tren:!!t.railway, nombre:t.railway ? 'Puente de tren' : 'Paso superior' + (t.ref || t.name ? ' (' + [t.ref, t.name].filter(Boolean).join(' · ') + ')' : ''), altura:alt};
+  mapa.puente = {t:Date.now(), d:mejor.d, tren:!!t.railway, nombre:t.railway ? 'Puente de tren' : 'Paso superior' + (t.ref || t.name ? ' (' + [t.ref, t.name].filter(Boolean).join(' · ') + ')' : ''), altura:alt};
   const fase = mejor.d < 300 ? 2 : (mejor.d < 900 ? 1 : 0), k = 'pte' + mejor.w.id + ':' + fase;
   if (fase && cfg.avLimitaciones && !mapa.avisados[k]) {
     mapa.avisados[k] = 1;
@@ -971,6 +1180,60 @@ function caminoMapa(pos, largo){
     if ((elegida.tags || {}).junction === 'roundabout') break; // al llegar a una rotonda, hasta ahí
   }
   return camino.length >= 2 ? {camino, ids, loc} : null;
+}
+/* ---------- rotondas reales del mapa (forma, tamaño y salidas, como en un navegador) ---------- */
+const mismoPunto = (a, b) => Math.abs(a.lat - b.lat) + Math.abs(a.lon - b.lon) < 2e-6;
+// una rotonda puede venir en varios trozos en el mapa: se juntan los que se tocan
+function rotondaEntera(w){
+  const trozos = [w], usados = new Set([w.id]);
+  for (let cambio = true; cambio;) {
+    cambio = false;
+    for (const o of mapa.rotondas || []) {
+      if (usados.has(o.id)) continue;
+      if (trozos.some(t => t.geometry.some(p => o.geometry.some(q => mismoPunto(p, q))))) { trozos.push(o); usados.add(o.id); cambio = true; }
+    }
+  }
+  return trozos;
+}
+function mismaRotonda(a, b){ return rotondaEntera(b).some(t => t.id === a.id); }
+function centroRotonda(trozos){
+  const pts = [].concat(...trozos.map(t => t.geometry));
+  const lat = pts.reduce((s, p) => s + p.lat, 0) / pts.length, lon = pts.reduce((s, p) => s + p.lon, 0) / pts.length;
+  const r = pts.reduce((s, p) => s + distGeo(lat, lon, p.lat, p.lon), 0) / pts.length;
+  return {lat, lon, r:Math.max(5, r)};
+}
+// Forma real: radio, y cada carretera que sale de la rotonda con su ángulo (0 = enfrente, 90 = derecha, -90 = izquierda)
+function describirRotonda(w, pos){
+  const trozos = rotondaEntera(w), ids = new Set(trozos.map(t => t.id)), c = centroRotonda(trozos);
+  const nodos = [].concat(...trozos.map(t => t.geometry));
+  const rumboLlegada = rumboGeo(pos.lat, pos.lon, c.lat, c.lon);
+  const brazos = [];
+  for (const o of mapa.ways || []) {
+    if (ids.has(o.id) || !o.geometry || o.geometry.length < 2 || (o.tags || {}).junction === 'roundabout') continue;
+    const g = o.geometry, ini = nodos.some(q => mismoPunto(q, g[0])), fin = nodos.some(q => mismoPunto(q, g[g.length - 1]));
+    if (!ini && !fin) continue;
+    const t = o.tags || {}, uno = t.oneway === 'yes' || /motorway/.test(t.highway || '');
+    const pegado = ini ? g[0] : g[g.length - 1], fuera = ini ? g[Math.min(g.length - 1, 3)] : g[Math.max(0, g.length - 4)];
+    // se puede salir por ella si no es de sentido único hacia la rotonda
+    const salida = !uno || ini, entrada = !uno || fin;
+    const rumbo = rumboGeo(c.lat, c.lon, fuera.lat, fuera.lon);
+    const ang = ((rumbo - rumboLlegada + 540) % 360) - 180;
+    const nombre = (t.destination || t.ref || t.name || '').replace(/;/g, ', ');
+    brazos.push({ang, salida, entrada, nombre, pegado, ref:t.ref || '', id:o.id});
+  }
+  // el brazo por el que llegas: el que está más cerca de ti (detrás, ángulo ~180)
+  let mio = null, dm = Infinity;
+  for (const b of brazos) { const d = distGeo(pos.lat, pos.lon, b.pegado.lat, b.pegado.lon) + Math.abs(Math.abs(b.ang) - 180) * 2; if (d < dm) { dm = d; mio = b; } }
+  // brazos de doble calzada (entrada y salida separadas) muy juntos: se cuentan como uno
+  const lista = [];
+  for (const b of brazos.filter(b => b !== mio && b.salida).sort((x, y) => x.ang - y.ang)) {
+    const prev = lista[lista.length - 1];
+    if (prev && Math.abs(prev.ang - b.ang) < 22 && (prev.nombre === b.nombre || !b.nombre || !prev.nombre)) { if (!prev.nombre) prev.nombre = b.nombre; continue; }
+    lista.push({ang:b.ang, nombre:b.nombre, ref:b.ref});
+  }
+  // en España se gira en sentido contrario a las agujas del reloj: la 1ª salida es la de la derecha
+  const salidas = lista.sort((x, y) => y.ang - x.ang).filter(b => Math.abs(b.ang) < 175).map((b, i) => Object.assign(b, {n:i + 1}));
+  return {r:c.r, centro:{lat:c.lat, lon:c.lon}, salidas, angLlegada:mio ? mio.ang : 180};
 }
 // ¿Está este objeto del mapa (túnel, puente, rotonda) en TU carretera por delante? Devuelve a cuántos metros, o null
 function enMiCamino(cm, geom, tol){
@@ -1145,6 +1408,7 @@ async function nubeSync(){
   nube.ocupado = false; pintarNube();
 }
 setInterval(() => nubeSync(), 5 * 60000);
+setInterval(() => { if (corriendo) actualizarDGT(); }, 3600000); // la lista de radares de la DGT (se renueva cada 6 h como mucho)
 window.addEventListener('online', () => nubeSync());
 let pintarNube = () => {};
 function seccionNube(){
@@ -1408,7 +1672,8 @@ function bucle(t){
   if (t - tSen > 220) { tSen = t; try { seguirSenales(detectarSenales(), performance.now()); } catch(e) {} }
   if (t - tLuces > 200) { tLuces = t; try { lucesAPistas(detectarLuces(), performance.now()); } catch(e) { console.log('luces', e.message); } }
   // la red de la carretera y el detector se turnan para no saturar el móvil
-  if (segModelo && !segOcupado && !ocupado && turnoSeg && t - tSeg > 150) { tSeg = t; turnoSeg = false; segmentar(); }
+  // (sin detector de vehículos cargado, la red de la carretera no espera turno: antes se quedaba parada tras la primera vez)
+  if (segModelo && !segOcupado && !ocupado && (turnoSeg || !modelo) && t - tSeg > 150) { tSeg = t; turnoSeg = false; segmentar(); }
   else if (modelo && !ocupado && !segOcupado && t - tDet > 1000 / cfg.fps) {
     turnoSeg = true;
     tDet = t; ocupado = true;
@@ -1501,7 +1766,7 @@ function estimarEscena(px, LW, LH){
 }
 function detectarCarriles(){
   const LW = 320, LH = Math.max(90, Math.round(320 * video.videoHeight / video.videoWidth));
-  if (lc.width !== LW || lc.height !== LH) { lc.width = LW; lc.height = LH; carril.hz = null; carril.vx = null; carril.hzImg = null; carril.capo = null; carril.nCapo = 0; carril.perfil = null; }
+  if (lc.width !== LW || lc.height !== LH) { lc.width = LW; lc.height = LH; carril.hz = null; carril.vx = null; carril.hzImg = null; carril.hzSuave = null; carril.capo = null; carril.nCapo = 0; carril.perfil = null; }
   lx.drawImage(video, 0, 0, LW, LH);
   const px = lx.getImageData(0, 0, LW, LH).data;
   const cx = LW / 2 + cfg.centro / 100 * LW;
@@ -1513,8 +1778,22 @@ function detectarCarriles(){
   else if (carril.capo == null) carril.capo = LH;
   // El horizonte: donde se juntan tus dos líneas; si aún no lo sabe, donde acaba el cielo; si no, el ajuste
   // (el del cielo se mide en cada imagen y no se desvía; el de las líneas solo se usa si no hay cielo claro, de noche)
-  const hzBase = carril.hzImg != null ? carril.hzImg : (carril.hz != null ? carril.hz : LH * cfg.horizonte / 100);
-  const yH = Math.round(hzBase);
+  // (el del cielo se limita a una franja creíble: con árboles o edificios delante se iba arriba y las líneas apuntaban al cielo;
+  //  cuando las dos líneas de tu carril se ven bien, el punto donde se juntan es el horizonte más fiable y pesa más)
+  const hzCielo = carril.hzImg != null ? Math.max(LH * 0.25, Math.min(LH * 0.65, carril.hzImg)) : null;
+  const lineasBuenas = carril.hz != null && carril.L && carril.R && carril.L.conf > 0.6 && carril.R.conf > 0.6;
+  let hzBase = lineasBuenas ? (hzCielo != null ? carril.hz * 0.7 + hzCielo * 0.3 : carril.hz) : (hzCielo != null ? hzCielo : (carril.hz != null ? carril.hz : LH * cfg.horizonte / 100));
+  // HORIZONTE APRENDIDO: el móvil va fijo en el coche, así que el punto donde se juntan las líneas de tu carril
+  // es casi siempre el mismo. Se guarda la mediana de los últimos puntos de fuga vistos y manda sobre lo demás
+  // (en un pueblo, los edificios engañan al cálculo por el cielo y las líneas salían cortas o hacia arriba)
+  const hh = carril.histHz;
+  if (hh && hh.length >= 12) { const o = hh.slice().sort((a, b) => a - b); hzBase = o[o.length >> 1]; }
+  // + ajuste fino: con el horizonte bien puesto, las dos líneas de tu carril salen PARALELAS en el suelo; si salen
+  //   juntándose o abriéndose, el horizonte está mal y se corrige poco a poco (ver ajustarHorizonte)
+  hzBase += carril.hzCorr || 0;
+  hzBase = Math.max(LH * 0.22, Math.min(LH * 0.7, hzBase));
+  carril.hzSuave = carril.hzSuave == null || Math.abs(carril.hzSuave - hzBase) > LH * 0.25 ? hzBase : carril.hzSuave * 0.85 + hzBase * 0.15;
+  const yH = Math.round(carril.hzSuave);
   const vx = carril.vx != null ? carril.vx : cx;
   carril.yHz = yH;
   const yFin = Math.min(LH - 2, Math.round(carril.capo - LH * 0.015));
@@ -1528,30 +1807,51 @@ function detectarCarriles(){
   // si la red de la carretera ha mirado hace poco, sus líneas mandan; si no, se busca la pintura a mano
   const usarSeg = seg && performance.now() - seg.t < 700 && seg.vw === video.videoWidth;
   carril.motor = usarSeg ? 'red' : 'pintura';
+  // ¿SE VE LA CARRETERA? Si el móvil apunta al salpicadero, al cielo, a una fachada o hay un dedo delante,
+  // no se pintan líneas ni se dice "bien centrado": se avisa de que no se ve la carretera
+  {
+    // (se mira justo delante del coche, la parte baja: en una curva lo lejano ya no es tu carretera)
+    const yA = Math.round(yH + (y1 - yH) * 0.55), xA = Math.round(LW * 0.3), xB = Math.round(LW * 0.7);
+    let n = 0, gris = 0, oscuro = 0, rojo = 0, liso = 0, dv = 0, nd = 0;
+    for (let y = yA; y < y1; y += 3) for (let x = xA; x < xB; x += 3) {
+      const i = (y * LW + x) * 4, r = px[i], g = px[i + 1], b = px[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = 0.3 * r + 0.59 * g + 0.11 * b;
+      n++;
+      if (mx - mn < 38 && l > 45 && l < 215) gris++;
+      if (l < 38) oscuro++;
+      if (r > g + 45 && r > b + 35) rojo++;
+      if (x + 3 < xB) { const j = i + 12, l2 = 0.3 * px[j] + 0.59 * px[j + 1] + 0.11 * px[j + 2]; dv += Math.abs(l2 - l); nd++; }
+    }
+    // (de noche el asfalto es oscuro: el color no sirve y solo se descarta lo claramente rojo o liso)
+    let via = esNoche() ? rojo / Math.max(1, n) < 0.3 : (n > 0 && gris / n > 0.42 && oscuro / n < 0.45 && rojo / n < 0.3);
+    // si la red de la carretera ha mirado, manda ella: tiene que haber calzada delante
+    if (usarSeg) {
+      let nn = 0, cal = 0;
+      for (let y = yA; y < y1; y += 3) for (let x = xA; x < xB; x += 4) { const [xs, ys] = aSeg(x, y); if (xs < 0 || ys < 0 || xs >= SEG || ys >= SEG) continue; nn++; if (seg.da[ys * SEG + xs]) cal++; }
+      // la red manda; si duda un poco pero el color es claramente de asfalto, también vale
+      if (nn > 10) via = cal / nn > 0.25 || (via && gris / n > 0.6 && cal / nn > 0.08);
+    }
+    // un vehículo justo delante (parado en un semáforo, en una retención) tapa el asfalto: eso no es "no se ve la carretera"
+    if (!via && video.videoWidth) { const sx = video.videoWidth / LW, sy = video.videoHeight / LH;
+      if (pistas.some(p => CLASES[p.cls].veh && p.box[0] < xB * sx && p.box[0] + p.box[2] > xA * sx && p.box[1] + p.box[3] > yA * sy && p.box[2] * p.box[3] > (xB - xA) * sx * (y1 - yA) * sy * 0.25)) via = true; }
+    carril.nNoVia = via ? 0 : (carril.nNoVia || 0) + 1;
+    carril.nSiVia = via ? (carril.nSiVia || 0) + 1 : 0;
+    if (carril.nNoVia >= 4) carril.sinVia = true;
+    else if (carril.nSiVia >= 3) carril.sinVia = false;
+    if (carril.sinVia) {
+      carril.L = carril.R = null; suelo.L = suelo.R = null; carril.trL = carril.trR = null; lin2D.L = lin2D.R = null;
+      carril.off = carril.offEst = carril.offM = null; carril.salida = 0; carril.pisando = false; carril.nPisa = 0; carril.nSal = 0;
+      carril.tipoL = carril.tipoR = null; carril.hz = null; carril.vx = null; carril.offPrevM = null; carril.pts = []; carril.forma = null; carril.kappa = null; carril.histPts = null; modeloC.ok = false;
+      return;
+    }
+  }
   if (usarSeg) {
     const r = puntosSeg(y0, y1, y => vx + (cx - vx) * Math.min(1, (y - yH) / Math.max(8, LH - yH)), enCaja);
     ptsL.push(...r.ptsL); ptsR.push(...r.ptsR);
-  } else for (let y = y0; y < y1; y += 2) {
-    const f = (y - yH) / prof;
-    const k = Math.max(2, Math.round(2 + f * 10));
-    for (let x = 0; x < LW; x++) {
-      const i = (y * LW + x) * 4, r = px[i], g = px[i+1], b = px[i+2];
-      lum[x] = 0.3 * r + 0.59 * g + 0.11 * b;
-      sat[x] = Math.max(r, g, b) - Math.min(r, g, b);
-      ama[x] = r > 120 && g > 95 && b < g - 35 ? 1 : 0;
-    }
-    const xd = vx + (cx - vx) * Math.min(1, (y - yH) / Math.max(8, LH - yH));
-    let racha = false, ini = 0;
-    for (let x = k; x <= LW - k; x++) {
-      const c = lum[x], a = lum[x - k], d = lum[x + k];
-      // Pintura: más clara que el asfalto de los dos lados (gris) y sin mucho color, o amarilla
-      const ok = x < LW - k && c - Math.max(a, d) > Math.max(10, c * 0.07) && Math.abs(a - d) < Math.max(18, c * 0.16)
-        && (sat[x] < 60 || ama[x]) && sat[x - k] < 50 && sat[x + k] < 50;
-      if (ok && !racha) { racha = true; ini = x; }
-      else if (!ok && racha) { racha = false; if (x - ini <= 2 * k + 2) { const m = (ini + x - 1) / 2; if (!enCaja(m, y)) (m < xd ? ptsL : ptsR).push([m, y]); } }
-    }
-  }
+  } else puntosColor(px, LW, y0, y1, yH, prof, vx, cx, enCaja, lum, sat, ama, ptsL, ptsR);
   carril.pts = cfg.verAnalisis ? ptsL.concat(ptsR) : [];
+  // (la red de la carretera dibuja las discontinuas como si fueran seguidas: para contar carriles se mira la pintura de verdad)
+  if (usarSeg) { const cL = [], cR = []; puntosColor(px, LW, y0, y1, yH, prof, vx, cx, enCaja, lum, sat, ama, cL, cR); escanearCarriles(cL.concat(cR), yH, y1, enCaja); }
+  else escanearCarriles(ptsL.concat(ptsR), yH, y1, enCaja);
   let vv = 0, nn = 0;
   for (let y = yH + 2; y < y1; y += 4) for (const x0 of [0, Math.floor(LW * 0.8)]) for (let x = x0; x < x0 + LW * 0.2; x += 4) {
     const i = (y * LW + x) * 4; nn++; if (px[i+1] > px[i] + 8 && px[i+1] > px[i+2] + 4) vv++;
@@ -1560,14 +1860,25 @@ function detectarCarriles(){
   let sl = 0, nl = 0;
   for (let i = 0; i < px.length; i += 64) { sl += 0.3 * px[i] + 0.59 * px[i+1] + 0.11 * px[i+2]; nl++; }
   if (nl) entorno.luz = entorno.luz == null ? sl / nl : entorno.luz * 0.95 + (sl / nl) * 0.05;
-  let nL = ransac(ptsL, -1, yH, cx), nR = ransac(ptsR, 1, yH, cx);
+  // la pintura de las últimas imágenes se junta: los trazos de una discontinua avanzan y van rellenando los huecos,
+  // así la línea discontinua de tu carril tiene tanta pintura como la continua del borde y no se confunde con ella
+  const hp = carril.histPts || (carril.histPts = {L:[], R:[]});
+  hp.L.push(ptsL); hp.R.push(ptsR); if (hp.L.length > 4) { hp.L.shift(); hp.R.shift(); }
+  const accL = [].concat(...hp.L), accR = [].concat(...hp.R);
+  let nL = ransac(accL, -1, yH, cx), nR = ransac(accR, 1, yH, cx);
   // Las dos líneas de un carril se juntan a lo lejos, cerca del horizonte. Si no, una de las dos es otra cosa
   if (nL && nR) {
     const yi = (nR.b - nL.b) / (nL.a - nR.a), xi = nL.a * yi + nL.b;
     const ancho = (nR.a * y1 + nR.b) - (nL.a * y1 + nL.b);
-    const ok = isFinite(yi) && Math.abs(yi - yH) < LH * 0.12 && xi > -LW * 0.2 && xi < LW * 1.2 && ancho > LW * 0.2 && ancho < LW * 1.6;
+    // mientras no se ha aprendido el horizonte, se deja más margen (el calculado por el cielo puede estar mal)
+    const aprendido = carril.histHz && carril.histHz.length >= 12, margen = aprendido ? 0.12 : 0.3;
+    const ok = isFinite(yi) && Math.abs(yi - yH) < LH * margen && xi > -LW * 0.2 && xi < LW * 1.2 && ancho > LW * 0.2 && ancho < LW * 1.6 && yi > LH * 0.15 && yi < LH * 0.8;
     if (!ok) { if (nL.n >= nR.n) nR = null; else nL = null; }
     else {
+      // punto de fuga de dos líneas con bastante pintura: se apunta para aprender el horizonte
+      if (nL.n >= 14 && nR.n >= 14 && Math.abs(nL.c || 0) * 1e3 < 3 && Math.abs(nR.c || 0) * 1e3 < 3) {
+        const h2 = carril.histHz || (carril.histHz = []); h2.push(yi); if (h2.length > 240) h2.shift();
+      }
       const yLim = Math.max(LH * 0.2, Math.min(LH * 0.75, yi));
       carril.hz = carril.hz == null ? yLim : carril.hz * 0.9 + yLim * 0.1;
       carril.vx = carril.vx == null ? xi : carril.vx * 0.9 + xi * 0.1;
@@ -1645,16 +1956,48 @@ function detectarCarriles(){
     const xm = sumX / Math.max(1, debajo), dL = Math.abs(xLinea(carril.L, y1) - xm), dR = Math.abs(xLinea(carril.R, y1) - xm);
     cand = dL < dR ? -1 : 1;
   }
+  // solo si te vas ACERCANDO a esa línea: al terminar un cambio de carril quedas junto a la línea que acabas de cruzar,
+  // pero alejándote de ella (eso no es salirte)
+  if (cand && carril.histOff && carril.histOff.length >= 10) {
+    const h = carril.histOff, tend = h[h.length - 1] - h[h.length - 10];
+    let salto = false; for (let i = h.length - 30 > 0 ? h.length - 30 : 1; i < h.length; i++) if (Math.abs(h[i] - h[i - 1]) > 0.4) salto = true; // acabas de cruzar una línea
+    if (cand * tend < 0.015 || salto) cand = 0;
+  }
+  if (cand && performance.now() - (carril.tSalto || 0) < 3000) cand = 0;
   if (cand && cand === carril.candSal) carril.nSal++; else { carril.candSal = cand; carril.nSal = cand ? 1 : 0; }
   const salida = carril.nSal >= 6 ? cand : 0;
   if (salida) carril.ultLado = salida;
   carril.salida = salida;
 }
+// Las líneas de TU carril se siguen de una imagen a la siguiente: se busca la pintura junto a donde estaba la línea
+// (así no salta a la línea de fuera de la carretera cuando la discontinua tiene un hueco), y solo se cambia
+// a otra línea si durante varias imágenes hay una claramente más cerca de tu coche (o te cambias de carril)
 function ransac(p, signo, yH, cx){
+  const lado = signo < 0 ? 'L' : 'R', prev = carril[lado], LW = carril.LW, yB = carril.yFin || carril.LH;
+  const glob = ransacGlobal(p, signo, yH, cx, null);
+  let seg = null;
+  if (prev && prev.conf >= 0.5) {
+    const xb = xLinea(prev, yB);
+    if (signo < 0 ? xb < cx + LW * 0.05 : xb > cx - LW * 0.05) seg = ransacGlobal(p, signo, yH, cx, prev);
+  }
+  if (!seg) { carril['nMejor' + lado] = 0; return glob; }
+  if (!glob) return seg;
+  const dS = Math.abs(seg.a * yB + seg.b - cx), dG = Math.abs(glob.a * yB + glob.b - cx);
+  if (dG < dS - LW * 0.08) { carril['nMejor' + lado] = (carril['nMejor' + lado] || 0) + 1; if (carril['nMejor' + lado] >= 4) { carril['nMejor' + lado] = 0; carril[lado] = null; return glob; } }
+  else carril['nMejor' + lado] = 0;
+  return seg;
+}
+function ransacGlobal(p, signo, yH, cx, prev){
   // Busca líneas candidatas y se queda con la más cercana al centro (las de tu carril),
   // no con la más larga (que suele ser el borde continuo de la carretera)
-  if (p.length < 10) return null;
+  if (p.length < (prev ? 6 : 10)) return null;
   const LW = carril.LW, yB = carril.yFin || carril.LH;
+  if (prev) {
+    // seguimiento: los puntos que caen junto a la línea de antes (más margen a lo lejos)
+    const prof = Math.max(10, yB - yH), cerca = p.filter(q => Math.abs(q[0] - xLinea(prev, q[1])) < 3 + 6 * Math.max(0, (yB - q[1]) / prof));
+    if (cerca.length < 6) return null;
+    return ajustarLinea(cerca, signo, yH, yB, prev.a, prev.b, 6, 1e9);
+  }
   const cands = []; let maxN = 0;
   for (let it = 0; it < 150; it++) {
     const p1 = p[(Math.random() * p.length) | 0], p2 = p[(Math.random() * p.length) | 0];
@@ -1674,16 +2017,21 @@ function ransac(p, signo, yH, cx){
   }
   if (!cands.length) return null;
   let mejorD = Infinity;
-  const validos = cands.filter(c => c[2] >= Math.max(10, maxN * 0.3));
+  // (una discontinua tiene solo ~1/3 de pintura que una continua: no se descarta por eso, o se cogía el borde de la carretera)
+  const validos = cands.filter(c => c[2] >= Math.max(10, maxN * 0.12));
   for (const c of validos) mejorD = Math.min(mejorD, Math.abs(c[0] * yB + c[1] - cx));
   // De las que están junto a tu carril, la que pasa por más pintura (evita rectas torcidas por puntos sueltos)
   let mejor = null;
   for (const c of validos) if (Math.abs(c[0] * yB + c[1] - cx) <= mejorD + LW * 0.04 && (!mejor || c[2] > mejor[2])) mejor = c;
+  return ajustarLinea(p, signo, yH, yB, mejor[0], mejor[1], 10, 3);
+}
+function ajustarLinea(p, signo, yH, yB, a0, b0, minN, tol0){
+  const LW = carril.LW;
   // Ajuste fino: se recalcula la recta con sus puntos varias veces para que quede encima de la pintura
-  let a = mejor[0], b = mejor[1], n = 0, yTop = Infinity, yBot = -Infinity;
+  let a = a0, b = b0, n = 0, yTop = Infinity, yBot = -Infinity;
   for (let vuelta = 0; vuelta < 3; vuelta++) {
     let sy = 0, sx = 0, syy = 0, sxy = 0; n = 0; yTop = Infinity; yBot = -Infinity;
-    for (const q of p) if (Math.abs(a * q[1] + b - q[0]) < 3) {
+    for (const q of p) if (Math.abs(a * q[1] + b - q[0]) < (vuelta ? 3 : tol0)) {
       sy += q[1]; sx += q[0]; syy += q[1] * q[1]; sxy += q[0] * q[1]; n++;
       if (q[1] < yTop) yTop = q[1]; if (q[1] > yBot) yBot = q[1];
     }
@@ -1693,7 +2041,7 @@ function ransac(p, signo, yH, cx){
     if ((signo < 0 ? na > -0.15 : na < 0.15) || Math.abs(na) > 6) break;
     a = na; b = (sx - na * sy) / n;
   }
-  if (n < 10) return null;
+  if (n < minN) return null;
   // Curva: x = b0 + b1·u + b2·u², con u = distancia (en filas) desde abajo. Lejos se deja más margen,
   // porque es donde la curva se separa de la recta
   const prof = Math.max(10, yB - yH);
@@ -1755,7 +2103,8 @@ function iou(a, b){
 }
 function actualizarPistas(dets, ahora, deLuces){
   const vw = video.videoWidth, vh = video.videoHeight;
-  const capoV = carril.capo != null && carril.LH && carril.nCapo >= 20 ? carril.capo * vh / carril.LH : vh;
+  // (el salpicadero nunca se toma por encima del 70 % de la imagen: si se calcula mal, se perdían todos los vehículos)
+  const capoV = Math.max(vh * 0.7, carril.capo != null && carril.LH && carril.nCapo >= 20 ? carril.capo * vh / carril.LH : vh);
   const nuevos = [];
   for (const d of dets) {
     if (!CLASES[d.class]) continue;
@@ -1780,6 +2129,10 @@ function actualizarPistas(dets, ahora, deLuces){
       const dt = (ahora - mejor.t) / 1000;
       if (d != null && mejor.d != null && dt > 0.02) { const vc = (mejor.d - d) / dt; mejor.vc = mejor.vc * 0.7 + Math.max(-30, Math.min(30, vc)) * 0.3; }
       mejor.d = d == null ? null : (mejor.d == null ? d : mejor.d * 0.6 + d * 0.4);
+      // velocidad de acercamiento "larga": la pendiente de la distancia en el último segundo (no se fía de un salto suelto)
+      if (d != null) { const h = mejor.hd || (mejor.hd = []); h.push([ahora, d]); while (h.length && ahora - h[0][0] > 1200) h.shift();
+        if (h.length >= 5 && ahora - h[0][0] > 600) { let st = 0, sd = 0, stt = 0, std = 0; for (const [t, dd] of h) { const x = (t - ahora) / 1000; st += x; sd += dd; stt += x * x; std += x * dd; }
+          const n = h.length, den = n * stt - st * st; mejor.vcL = den ? -(n * std - st * sd) / den : null; } else mejor.vcL = null; }
       mejor.box = mejor.box.map((v, i) => v * 0.4 + n.bbox[i] * 0.6);
       // la clase se decide por mayoría de lo visto, no por la última detección
       mejor.votos[n.class] = (mejor.votos[n.class] || 0) + n.score;
@@ -1792,7 +2145,9 @@ function actualizarPistas(dets, ahora, deLuces){
       Object.assign(mejor, {cls, score:n.score, t:ahora, visto:ahora, usada:true, hits:mejor.hits + 1});
       if (n.luz) { mejor.luz = n.luz; mejor.nPar = (mejor.nPar || 0) + (n.par ? 1 : 0); } else if (!deLuces) mejor.yolo = true;
     } else {
-      seguidos.push({id:++sigId, cls:n.class, box:n.bbox.slice(), score:n.score, d, vc:0, t:ahora, visto:ahora, usada:true, base:null, hits:1, votos:{[n.class]:n.score}, luz:n.luz || null, nPar:n.par ? 1 : 0});
+      // ¿aparece por un lado de la imagen? (así entra un vehículo que te está adelantando)
+      const bx = n.bbox, borde0 = bx[0] < vw * 0.12 ? -1 : (bx[0] + bx[2] > vw * 0.88 ? 1 : 0);
+      seguidos.push({id:++sigId, cls:n.class, box:n.bbox.slice(), score:n.score, d, vc:0, t:ahora, t0:ahora, visto:ahora, usada:true, base:null, hits:1, votos:{[n.class]:n.score}, luz:n.luz || null, nPar:n.par ? 1 : 0, borde0});
     }
   }
   if (nuevos.some(n => n.class === 'person' || n.class === 'traffic light' || n.class === 'stop sign')) entorno.ultUrbano = ahora;
@@ -1810,6 +2165,13 @@ function actualizarPistas(dets, ahora, deLuces){
     const ap = veh && !p.luz && p.lat != null && Math.abs(p.lat) > 2.2 && Math.abs(p.lat) < 7 && p.d != null && p.d < 45 && quieto && !p.enCarril;
     p.nAp = ap ? (p.nAp || 0) + 1 : Math.max(0, (p.nAp || 0) - 1);
     p.aparcado = p.nAp >= 3;
+    // TE ADELANTAN: entra por un lado (casi siempre la izquierda), va en tu sentido y se aleja de ti
+    if (!p.teAdelanta && p.borde0 && CLASES[p.cls].veh && p.hits >= 3 && p.hits <= 20 && p.lat != null && p.d != null && !p.luz
+      && Math.abs(p.lat) > 1.2 && Math.abs(p.lat) < 7 && p.d < 35 && p.vc < -0.8 && Math.sign(p.lat) === p.borde0 && !p.aparcado) {
+      p.teAdelanta = ahora;
+      const c = CLASES[p.cls], lado = p.lat < 0 ? 'izquierda' : 'derecha';
+      if (cfg.avAdelantar) avisar('teAdelanta', 'Te adelanta ' + articulo(p.cls) + c.es.toLowerCase() + ' por la ' + lado, p.lat > 0 ? 'aviso' : 'info', 2500);
+    }
   }
 }
 function enMiCarril(p){
@@ -1832,11 +2194,15 @@ function lider(){
 /* ---------- vehículos adelantados y punto ciego ---------- */
 // Un vehículo del carril de al lado que se va de la imagen muy cerca y mientras te acercas a él = lo estás adelantando
 let ciego = [], nAdelantados = 0;
+const articulo = cls => /^(motorcycle|bicycle|van|person|cow|sheep)$/.test(cls) ? 'una ' : 'un ';
 function comprobarAdelantado(p, ahora){
   const c = CLASES[p.cls];
   if (!c.veh || p.enCarril || p.lat == null || p.d == null) return;
   const al = Math.abs(p.lat);
   if (al < 1.4 || al > 6.5 || p.d > 16 || p.vc < 0.3) return;
+  // un coche aparcado o parado no se "adelanta": se pasa por su lado (se acerca tan deprisa como vas tú)
+  const vYo = (velocidad() || 0) / 3.6;
+  if (p.aparcado || (vYo > 3 && p.vc > vYo * 0.75)) return;
   const vw = video.videoWidth, vh = video.videoHeight, b = p.box;
   const enBorde = b[0] < vw * 0.1 || b[0] + b[2] > vw * 0.9 || b[1] + b[3] > vh * 0.9;
   if (!enBorde) return;
@@ -1844,7 +2210,7 @@ function comprobarAdelantado(p, ahora){
   const lado = p.lat > 0 ? 1 : -1;
   ciego.push({lado, cls:p.cls, t0:ahora, dur, an:c.an, la:c.la});
   nAdelantados++;
-  if (cfg.avAdelantar) avisar('adelantado', 'Has adelantado a ' + (p.cls === 'motorcycle' || p.cls === 'bicycle' ? 'una ' : 'un ') + c.es.toLowerCase() + '. Va a tu ' + (lado > 0 ? 'derecha' : 'izquierda'), 'info', 1500);
+  if (cfg.avAdelantar) avisar('adelantado', 'Has adelantado a ' + articulo(p.cls) + c.es.toLowerCase() + '. Va a tu ' + (lado > 0 ? 'derecha' : 'izquierda'), 'info', 1500);
 }
 function enPuntoCiego(ahora){
   ciego = ciego.filter(x => ahora - x.t0 < x.dur * 1000);
@@ -1940,10 +2306,15 @@ function evaluarTrafico(ahora){
   for (const p of pistas) {
     const c = CLASES[p.cls]; if (!c.veh || p.d == null || p.hits < 3) continue;
     // viene de frente: faros blancos, o se acerca mucho más rápido de lo que tú vas
-    const deFrente = p.luz === 'blanca' || (p.vc > vms + 6 && p.vc > 8);
+    // (con la velocidad de acercamiento medida durante un segundo y varias veces seguidas: un coche parado o lento
+    //  al que te acercas NO viene de frente aunque su caja crezca deprisa)
+    const vcL = p.vcL != null ? p.vcL : null;
+    const rapido = vcL != null && vcL > vms + 6 && vcL > 8;
+    p.nFrente = rapido ? (p.nFrente || 0) + 1 : 0;
+    const deFrente = p.luz === 'blanca' || p.nFrente >= 4;
     if (deFrente && p.d < 90) {
-      if (p.enCarril && Math.abs(p.lat || 0) < 1.5 && p.d < 70 && p.hits >= 5 && p.vc > vms + 8 && (p.luz !== 'blanca' || (p.nPar || 0) >= 4)) avisar('frenteCarril', '¡Cuidado! Vehículo de frente en tu carril', 'peligro', 4000);
-      else if (!autovia && p.lat != null && p.lat < 0 && p.lat > -8 && p.d < 60 && p.hits >= 4 && !p.avisadoFrente) { p.avisadoFrente = true; avisar('frente', 'Coche de frente', 'info', 6000); }
+      if (p.enCarril && Math.abs(p.lat || 0) < 1.5 && p.d < 70 && p.hits >= 5 && vcL != null && vcL > vms + 8 && p.nFrente >= 6 && (p.luz !== 'blanca' || (p.nPar || 0) >= 4)) avisar('frenteCarril', '¡Cuidado! Vehículo de frente en tu carril', 'peligro', 4000);
+      else if (!autovia && p.lat != null && p.lat < 0 && p.lat > -8 && p.d < 60 && p.hits >= 4 && !p.avisadoFrente) { p.avisadoFrente = true; avisar('frente', (c.es === 'Coche' ? 'Coche' : c.es) + ' de frente', 'info', 6000); }
     }
     // a tu lado: muy cerca, desplazado a un lado y pegado al borde de la imagen
     if (!deFrente && p.lat != null && Math.abs(p.lat) > 1.3 && Math.abs(p.lat) < 5 && p.d < 12) {
@@ -1978,15 +2349,25 @@ function detectarSenales(){
   const N = LW * LH, rojo = new Uint8Array(N), azul = new Uint8Array(N), amar = new Uint8Array(N);
   for (let y = 0; y < yBot; y++) for (let x = 0; x < LW; x++) {
     const i = y * LW + x, r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2];
-    if ((r > 80 && r > g * 1.4 && r > b * 1.2) || (r > 110 && r - g > 45 && r - b > 30)) rojo[i] = 1; // de noche sale rosado; con sol o neblina, desvaído
+    // (rojo de señal: bastante más rojo que verde y azul; las persianas y fachadas marrones o teja apagada no cuentan)
+    if ((r > 80 && r > g * 1.6 && r > b * 1.35) || (r > 110 && r - g > 55 && r - b > 45)) rojo[i] = 1; // de noche sale rosado; con sol o neblina, desvaído
     else if (b > 85 && b > r * 1.3 && b > g * 0.9) azul[i] = 1;      // de noche el azul sale casi cian
     else if (r > 160 && g > 120 && g > r * 0.72 && b < g * 0.5) amar[i] = 1;
   }
   const cands = [];
   const blanco = (x, y) => { const i = (y * LW + x) * 4; return px[i] > 120 && px[i + 1] > 120 && px[i + 2] > 110 && Math.abs(px[i] - px[i + 2]) < 70; };
   // rojos: con interior blanco (aro o triángulo) o llenos (STOP)
+  // las señales están montadas por encima de la cámara de un turismo (su parte de abajo queda por encima del horizonte);
+  // las luces traseras y los coches rojos quedan por debajo: así no se toman por señales
+  const yMaxSen = cfg.vehiculo === 'turismo' ? yH + LH * 0.03 : LH;
+  // ¿lo de alrededor es de otro color? (una señal destaca; un trozo de cielo o una pared no)
+  const rodeado = (mask, c, lim) => { let rr = 0, nn = 0; const mx = Math.max(2, Math.round(c.w * 0.35)), my = Math.max(2, Math.round(c.h * 0.35));
+    for (let y = Math.max(0, c.y0 - my); y <= Math.min(LH - 1, c.y1 + my); y += 2) for (let x = Math.max(0, c.x0 - mx); x <= Math.min(LW - 1, c.x1 + mx); x += 2) {
+      if (x >= c.x0 && x <= c.x1 && y >= c.y0 && y <= c.y1) continue; nn++; if (mask[y * LW + x]) rr++; }
+    return nn > 0 && rr / nn <= lim; };
   for (const c of componentes(rojo, LW, LH, 14, 6000).comps) {
     const asp = c.w / c.h; if (asp < 0.6 || asp > 1.6 || c.w < 7) continue;
+    if (c.y1 > yMaxSen) continue;
     if (c.x0 < 2 || c.y0 < 2 || c.x1 > LW - 3) continue; // cortada por el borde de la imagen: no se puede saber qué es
     // una señal destaca de lo que tiene alrededor: si alrededor también es rojo (una pared con luz roja), no es una señal
     { let rr = 0, nn = 0; const mx = Math.round(c.w * 0.4), my = Math.round(c.h * 0.4);
@@ -2010,7 +2391,12 @@ function detectarSenales(){
       // de noche y en marcha la señal sale movida y no se ve el blanco de dentro: se mira la forma del bloque rojo
       const ancho = f => { const y = Math.round(c.y0 + f * c.h); let x0 = -1, x1 = -1; for (let x = c.x0; x <= c.x1; x++) if (rojo[y * LW + x]) { if (x0 < 0) x0 = x; x1 = x; } return x0 < 0 ? 0 : x1 - x0 + 1; };
       const w25 = ancho(0.25), w75 = ancho(0.75);
-      if (w25 < w75 * 0.65) t = 'peligro';
+      // (movida, una señal triangular queda como un bloque rojo casi lleno; un aro con dibujo negro dentro, como la de
+      //  altura máxima, deja el centro sin rojo y no es un triángulo)
+      let rc = 0, nc = 0; for (let y = Math.round(c.y0 + c.h * 0.35); y <= c.y0 + c.h * 0.65; y++) for (let x = Math.round(c.x0 + c.w * 0.35); x <= c.x0 + c.w * 0.65; x++) { nc++; if (rojo[y * LW + x]) rc++; }
+      const lleno = nc ? rc / nc : 0;
+      if (lleno < 0.45) t = 'aro';
+      else if (w25 < w75 * 0.65) t = 'peligro';
       else if (w75 < w25 * 0.65) t = 'ceda';
       else if (llen > 0.82) t = 'stop';
       else t = 'aro';
@@ -2020,6 +2406,11 @@ function detectarSenales(){
   for (const c of componentes(azul, LW, LH, 18, 30000).comps) {
     const asp = c.w / c.h, llen = c.a / (c.w * c.h);
     if (c.w < 6 || llen < 0.45) continue;
+    // el cielo azul entre edificios o árboles no es un panel: el panel está rodeado de otra cosa,
+    // no toca el borde de arriba de la imagen y lleva letras o flechas blancas dentro
+    if (c.y0 < 3 || c.y1 > yMaxSen || !rodeado(azul, c, 0.15)) continue;
+    { let bl = 0, n = 0; for (let y = c.y0 + 1; y < c.y1; y++) for (let x = c.x0 + 1; x < c.x1; x++) { n++; const i = (y * LW + x) * 4; if (!azul[y * LW + x] && px[i] > 170 && px[i + 1] > 170 && px[i + 2] > 170) bl++; }
+      if (!n || bl / n < 0.03) continue; }
     let esq = 0, me = 0; for (const [fx, fy] of [[0, 0], [0.85, 0], [0, 0.85], [0.85, 0.85]]) for (let y = Math.round(c.y0 + fy * c.h); y < c.y0 + (fy + 0.15) * c.h; y++) for (let x = Math.round(c.x0 + fx * c.w); x < c.x0 + (fx + 0.15) * c.w; x++) { me++; if (azul[y * LW + x]) esq++; }
     const redondo = me && esq / me < 0.3;
     if (asp > 0.75 && asp < 1.3 && llen < 0.85 && redondo) cands.push({t:'obligacion', x:c.x0, y:c.y0, w:c.w, h:c.h});
@@ -2030,7 +2421,7 @@ function detectarSenales(){
     for (let y = 0; y < yBot; y++) for (let x = 0; x < LW; x++) { const i = y * LW + x, r = px[i * 4], g = px[i * 4 + 1], b2 = px[i * 4 + 2], mx = Math.max(r, g, b2), mn = Math.min(r, g, b2); if (mx > 190 && mx - mn < 45 && !azul[i]) bl[i] = 1; }
     for (const c of componentes(bl, LW, LH, 40, 20000).comps) {
       const asp = c.w / c.h, llen = c.a / (c.w * c.h);
-      if (c.w < 12 || asp < 0.8 || asp > 4.5 || llen < 0.72 || c.x0 < 2 || c.y0 < 2 || c.x1 > LW - 3) continue;
+      if (c.w < 12 || asp < 0.8 || asp > 4.5 || llen < 0.72 || c.x0 < 2 || c.y0 < 2 || c.x1 > LW - 3 || c.y1 > yMaxSen) continue;
       if (c.w > LW * 0.12 && c.y1 > yH - LH * 0.06) continue; // franja clara ancha a la altura del horizonte: un puente, no un panel
       let sumI = 0, nI = 0, sumF = 0, nF = 0;   // tiene que ser bastante más claro que lo de alrededor (no el cielo)
       for (let y = Math.max(0, c.y0 - 4); y <= Math.min(LH - 1, c.y1 + 4); y += 2) for (let x = Math.max(0, c.x0 - 4); x <= Math.min(LW - 1, c.x1 + 4); x += 2) {
@@ -2119,14 +2510,18 @@ function estadoSemaforos(ahora){
     if (p.cls !== 'traffic light') continue;
     semCtx.drawImage(video, p.box[0], p.box[1], p.box[2], p.box[3], 0, 0, 16, 32);
     const d = semCtx.getImageData(0, 0, 16, 32).data; let rj = 0, vd = 0, am = 0;
+    // (cada luz se busca en SU sitio: el rojo arriba, el ámbar en medio y el verde abajo; así un coche rojo o unas
+    //  luces traseras que pasan por detrás del semáforo no lo ponen "en rojo")
     for (let i = 0; i < d.length; i += 4) {
-      const r = d[i], g = d[i + 1], b = d[i + 2];
-      if (r > 150 && r > g * 1.7 && r > b * 1.5) rj++;
-      else if (r > 170 && g > 110 && g < r * 0.85 && b < g * 0.6) am++;
-      else if (g > 130 && g > r * 1.3 && b > r) vd++;
+      const r = d[i], g = d[i + 1], b = d[i + 2], fila = (i >> 2) / 16 / 32;
+      if (fila < 0.42 && r > 150 && r > g * 1.7 && r > b * 1.5) rj++;
+      else if (fila > 0.3 && fila < 0.7 && r > 170 && g > 110 && g < r * 0.85 && b < g * 0.6) am++;
+      else if (fila > 0.58 && g > 130 && g > r * 1.3 && b > r) vd++;
     }
     const m = Math.max(rj, vd, am), est = m < 4 ? null : (m === rj ? 'rojo' : (m === am ? 'ámbar' : 'verde'));
-    p.votoSem = p.votoSem || {}; if (est) p.votoSem[est] = (p.votoSem[est] || 0) * 0.6 + 1;
+    // (los votos de TODOS los colores se van olvidando; antes solo bajaba el del color visto y, al ponerse en verde,
+    //  el rojo seguía contando y podía decir "Semáforo en rojo" con el semáforo ya en verde)
+    p.votoSem = p.votoSem || {}; for (const k in p.votoSem) p.votoSem[k] *= 0.6; if (est) p.votoSem[est] = (p.votoSem[est] || 0) + 1;
     const top = Object.entries(p.votoSem).sort((a, b) => b[1] - a[1])[0];
     p.semaforo = top && top[1] > 1.5 ? top[0] : null;
     const cerca = p.box[3] > video.videoHeight * 0.035 && Math.abs(p.box[0] + p.box[2] / 2 - video.videoWidth / 2) < video.videoWidth * 0.35;
@@ -2220,7 +2615,10 @@ function buscarSalida(ptsR, yH){
   carril.nSalidaD = hay ? (carril.nSalidaD || 0) + 1 : Math.max(0, (carril.nSalidaD || 0) - 1);
   if (carril.forma && carril.forma !== 'recta') carril.nSalidaD = Math.min(carril.nSalidaD, 3);
   carril.salidaD = carril.nSalidaD >= 10;
-  if (carril.nSalidaD >= 10) avisar('salidaCam', 'Salida o desvío a la derecha', 'info', 20000);
+  // con el mapa cargado, solo si de verdad sale un ramal por ahí (si no, es un carril que se añade a la derecha)
+  const mapaDice = cfg.mapaActivo && mapa.via && mapa.ways && mapa.ways.length && Date.now() - (mapa.tMapa || 0) < 120000;
+  const hayRamal = mapa.ramal && mapa.ramal.tipo === 'salida' && mapa.ramal.d < 500;
+  if (carril.nSalidaD >= 10 && (!mapaDice || hayRamal)) avisar('salidaCam', 'Salida o desvío a la derecha', 'info', 20000);
 }
 
 /* ---------- contornos reales: las líneas y los bordes de la carretera siguen su forma ---------- */
@@ -2359,8 +2757,13 @@ function actualizarSuelo(ptsTrazaL, ptsTrazaR, yH){
   }
   // Con el mapa (GPS): la curva de tus líneas la marca la forma real de la carretera. La cámara pone dónde están
   // las líneas (a los lados y su dirección) y el mapa cómo se curvan, que la cámara ve mal a lo lejos.
-  const cMapa = curvaMapaSuelo();
-  if (cMapa != null) for (const S of [L, R]) if (S) S.c = S.c * 0.25 + cMapa * 0.75;
+  // (solo con la vía del mapa ya asentada; si la cámara ve las dos líneas claras y no cuadran con el mapa, manda la cámara)
+  const cMapa = Date.now() - (mapa.tCambioVia || 0) > 6000 ? curvaMapaSuelo() : null;
+  if (cMapa != null) {
+    const ambas = L && R && L.conf > 0.6 && R.conf > 0.6, cCam = ambas ? (L.c + R.c) / 2 : null;
+    const peso = ambas ? (Math.sign(cCam) !== Math.sign(cMapa) && Math.abs(cCam - cMapa) > 0.004 ? 0 : 0.35) : 0.55;
+    if (peso) for (const S of [L, R]) if (S) S.c = S.c * (1 - peso) + cMapa * peso;
+  }
   // para el 3D: dónde vas dentro del carril (metros) y cuánto se curva la carretera
   const W = carril.anchoM || 3.5, okL = L && L.conf > 0.25, okR = R && R.conf > 0.25;
   if (okL || okR) {
@@ -2369,6 +2772,89 @@ function actualizarSuelo(ptsTrazaL, ptsTrazaR, yH){
     const ref = okL && okR ? (L.c + R.c) / 2 : (okL ? L.c : R.c);
     carril.kappaSuelo = 2 * ref;
   } else { carril.offM = null; carril.kappaSuelo = null; }
+  ajustarHorizonte();
+  seguirModeloCarril();
+}
+// Las líneas de un carril son paralelas. Si en el suelo calculado se juntan a lo lejos, el horizonte está demasiado alto
+// (y si se abren, demasiado bajo): se mueve un poco cada vez hasta que salen paralelas. Así las líneas azules caen
+// encima de la pintura a cualquier distancia aunque el móvil esté un poco inclinado
+function ajustarHorizonte(){
+  const L = suelo.L, R = suelo.R;
+  if (!L || !R || L.conf < 0.7 || R.conf < 0.7 || carril.LH == null) return;
+  const W = R.a - L.a; if (W < 2.4 || W > 4.8) return;
+  if (Math.min(L.z1 - L.z0, R.z1 - R.z0) < 10) return; // hace falta ver las líneas a lo largo
+  const dif = R.b - L.b; // < 0: se juntan
+  const paso = Math.max(-0.25, Math.min(0.25, -dif * 25));
+  carril.hzCorr = Math.max(-carril.LH * 0.15, Math.min(carril.LH * 0.15, (carril.hzCorr || 0) + paso));
+}
+/* ---------- MODELO DEL CARRIL (lo que se pinta sobre la cámara) ----------
+   En vez de pintar lo que la cámara cree ver en cada imagen (que con discontinuas, sombras, ramales o un coche delante
+   salta de un sitio a otro), se sigue un modelo del carril que solo puede ser como es una carretera de verdad:
+   dos líneas paralelas, separadas el ancho del carril, que se curvan juntas como dice el mapa.
+   La cámara solo lo va corrigiendo poco a poco; una medida que no cuadra se descarta, y un salto de un carril
+   entero que se repite es un cambio de carril. Así las líneas azules no pueden "volverse locas". */
+const modeloC = {ok:false, xc:0, b:0, c:0, W:3.5, conf:0, t:0, nRaro:0, nCambio:0, signoCambio:0, alt:null, nAlt:0};
+// ancho normal de un carril según la vía (en España: autovía 3,5 m; carretera 3,25-3,5; calle unos 3 m)
+function anchoTipico(){
+  const t = (mapa.via && mapa.via.tipo) || claseVia.tipo;
+  return t === 'autovia' ? 3.5 : (t === 'urbana' ? 3.1 : (t === 'convencional' ? 3.4 : 3.35));
+}
+function seguirModeloCarril(){
+  const L = suelo.L, R = suelo.R, ahora = performance.now(), m = modeloC, W0 = anchoTipico();
+  const okL = L && L.conf > 0.45, okR = R && R.conf > 0.45;
+  const anchoBueno = w => w > W0 - 0.6 && w < W0 + 0.6;
+  // curva: la del mapa si la hay (la cámara la ve mal a lo lejos)
+  const cMapa = !modoVideo && Date.now() - (mapa.tCambioVia || 0) > 6000 ? curvaMapaSuelo() : null;
+  if (!m.ok) {
+    // se arranca solo con las dos líneas bien vistas y a la distancia de un carril normal
+    if (okL && okR && anchoBueno(R.a - L.a)) Object.assign(m, {ok:true, xc:(L.a + R.a) / 2, b:(L.b + R.b) / 2, c:(L.c + R.c) / 2, W:R.a - L.a, conf:0.6, t:ahora, nRaro:0, nCambio:0, alt:null, nAlt:0});
+    return;
+  }
+  m.W += (W0 - m.W) * 0.01; // el ancho tiende poco a poco al normal de la vía
+  // cada línea se acepta solo si está donde el modelo dice que debe estar (±45 cm): así un bordillo, un coche aparcado,
+  // la línea de un ramal o la del carril de al lado no arrastran a las líneas azules
+  const pL = m.xc - m.W / 2, pR = m.xc + m.W / 2;
+  const aL = okL && Math.abs(L.a - pL) < 0.45 && Math.abs(L.b - m.b) < 0.07, aR = okR && Math.abs(R.a - pR) < 0.45 && Math.abs(R.b - m.b) < 0.07;
+  if (aL || aR) {
+    const xc = aL && aR ? (L.a + R.a) / 2 : (aL ? L.a + m.W / 2 : R.a - m.W / 2), bb = aL && aR ? (L.b + R.b) / 2 : (aL ? L.b : R.b), cc = aL && aR ? (L.c + R.c) / 2 : (aL ? L.c : R.c);
+    const peso = aL && aR ? 1 : 0.6;
+    m.xc += (xc - m.xc) * 0.3 * peso; m.b += (bb - m.b) * 0.2 * peso;
+    const cObj = cMapa != null ? cMapa : Math.max(-0.004, Math.min(0.004, cc));
+    m.c += (cObj - m.c) * (cMapa != null ? 0.15 : 0.06);
+    if (aL && aR && anchoBueno(R.a - L.a)) m.W += (R.a - L.a - m.W) * 0.06;
+    m.conf = Math.min(1, m.conf + 0.08 * peso); m.t = ahora; m.nRaro = 0; m.nCambio = 0; m.nAlt = 0;
+    return;
+  }
+  // ninguna cuadra: ¿es un cambio de carril? (las dos líneas vistas, a un carril entero de distancia, varias veces)
+  if (okL && okR && anchoBueno(R.a - L.a)) {
+    const xc = (L.a + R.a) / 2, d = xc - m.xc;
+    if (Math.abs(Math.abs(d) - m.W) < m.W * 0.3) {
+      const sg = Math.sign(d); m.nCambio = m.signoCambio === sg ? m.nCambio + 1 : 1; m.signoCambio = sg;
+      if (m.nCambio >= 3) { m.xc += sg * m.W; m.nCambio = 0; }
+      return;
+    }
+    // otra pareja de líneas que se repite y es coherente: el modelo estaba mal y se cambia a ella
+    if (m.alt && Math.abs(m.alt - xc) < 0.3) m.nAlt++; else { m.alt = xc; m.nAlt = 1; }
+    if (m.nAlt >= 8) { Object.assign(m, {xc, b:(L.b + R.b) / 2, c:(L.c + R.c) / 2, W:R.a - L.a, nAlt:0, conf:0.6, t:ahora}); return; }
+  }
+  m.conf = Math.max(0, m.conf - 0.03);
+  if (cMapa != null) m.c += (cMapa - m.c) * 0.1;
+  if (ahora - m.t > 2500) m.ok = false;
+}
+// Las dos líneas del modelo, en la imagen de análisis, desde cerca hasta donde se ve
+function lineasModelo(){
+  const m = modeloC, yH = carril.yHz;
+  if (!m.ok || yH == null || m.conf < 0.15) return null;
+  const yB = carril.yFin || carril.LH, zMax = 12 + 48 * m.conf, out = {L:[], R:[]};
+  for (let Z = 2.5; Z <= zMax; Z *= 1.12) {
+    const xc = m.xc + m.b * Z + m.c * Z * Z;
+    for (const [lado, s] of [['L', -1], ['R', 1]]) {
+      const q = deSuelo(Z, xc + s * m.W / 2, yH);
+      if (q[1] > yB + 2 || q[0] < -carril.LW || q[0] > carril.LW * 2) continue;
+      out[lado].push(q);
+    }
+  }
+  return out.L.length >= 3 && out.R.length >= 3 ? out : null;
 }
 function seguirContornos(px, LW, LH, pts, yH, yFin, cx, enCaja){
   const filas = new Map();
@@ -2451,6 +2937,106 @@ function detectarPuenteCam(px, LW, LH, yH){
   }
 }
 
+function puntosColor(px, LW, y0, y1, yH, prof, vx, cx, enCaja, lum, sat, ama, ptsL, ptsR){
+  const LH = px.length / 4 / LW;
+  for (let y = y0; y < y1; y += 2) {
+    const f = (y - yH) / prof;
+    const k = Math.max(2, Math.round(2 + f * 10));
+    for (let x = 0; x < LW; x++) {
+      const i = (y * LW + x) * 4, r = px[i], g = px[i+1], b = px[i+2];
+      lum[x] = 0.3 * r + 0.59 * g + 0.11 * b;
+      sat[x] = Math.max(r, g, b) - Math.min(r, g, b);
+      ama[x] = r > 120 && g > 95 && b < g - 35 ? 1 : 0;
+    }
+    const xd = vx + (cx - vx) * Math.min(1, (y - yH) / Math.max(8, LH - yH));
+    let racha = false, ini = 0;
+    for (let x = k; x <= LW - k; x++) {
+      const c = lum[x], a = lum[x - k], d = lum[x + k];
+      // Pintura: más clara que el asfalto de los dos lados (gris) y sin mucho color, o amarilla
+      const ok = x < LW - k && c - Math.max(a, d) > Math.max(10, c * 0.07) && Math.abs(a - d) < Math.max(18, c * 0.16)
+        && (sat[x] < 60 || ama[x]) && sat[x - k] < 50 && sat[x + k] < 50;
+      if (ok && !racha) { racha = true; ini = x; }
+      else if (!ok && racha) { racha = false; if (x - ini <= 2 * k + 2) { const m = (ini + x - 1) / 2; if (!enCaja(m, y)) (m < xd ? ptsL : ptsR).push([m, y]); } }
+    }
+  }
+}
+/* ---------- CUÁNTOS CARRILES TIENES A CADA LADO (cámara) ----------
+   Toda la pintura del suelo que se ve entre 5 y 22 m delante se pasa a metros y se pone "recta" con la dirección
+   de tu carril. Durante el último segundo se mira, para cada posición a lo ancho, qué parte de lo visible tiene pintura:
+   una línea continua tiene casi siempre (borde de la calzada), una discontinua a ratos (separa dos carriles).
+   Desde tus dos líneas se va hacia fuera: cada discontinua que aparece a un carril de distancia es un carril más;
+   la primera continua es el borde de la calzada y ahí se para. */
+const scanC = {acc:null, vis:null, t:0, hist:[]};
+function escanearCarriles(pts, yH, y1, enCaja){
+  const ahora = performance.now(), m = modeloC, NB = 112, X0 = -14, PASO = 0.25;
+  if (!scanC.acc) { scanC.acc = new Float32Array(NB); scanC.vis = new Float32Array(NB); }
+  const dt = Math.min(500, ahora - (scanC.t || ahora)); scanC.t = ahora;
+  const k = Math.exp(-dt / 1000);
+  for (let i = 0; i < NB; i++) { scanC.acc[i] *= k; scanC.vis[i] *= k; }
+  // referencia: el modelo de tu carril; si se ha perdido un momento (al cambiar de carril), tus dos líneas tal cual
+  let F = m.ok && m.conf >= 0.3 ? m : null;
+  if (!F) { const Ls = suelo.L, Rs = suelo.R; if (Ls && Rs && Ls.conf > 0.3 && Rs.conf > 0.3 && Rs.a - Ls.a > 2.6 && Rs.a - Ls.a < 4.4 && Ls.a < 0 && Rs.a > 0) F = {xc:(Ls.a + Rs.a) / 2, b:(Ls.b + Rs.b) / 2, c:(Ls.c + Rs.c) / 2, W:Rs.a - Ls.a}; }
+  const enRot = !modoVideo && ((mapa.viaW && mapa.viaW.tags && /^(roundabout|circular)$/.test(mapa.viaW.tags.junction || '')) || (() => { const d = rotondaDist(); return d != null && d < 45; })());
+  if (!F || carril.sinVia || yH == null || enRot) { scanC.hist.length = 0; if (ahora - (scanC.tF || 0) > 1500) { scanC.acc.fill(0); scanC.vis.fill(0); scanC.xc = null; } return; }
+  // si tu carril de referencia ha saltado (cambio de carril), lo acumulado ya no vale: se empieza de nuevo
+  if (scanC.xc != null && (Math.abs(F.xc - scanC.xc) > 1.2 || ahora - scanC.tF > 1500)) { scanC.acc.fill(0); scanC.vis.fill(0); scanC.hist.length = 0; carril.tSalto = ahora; }
+  scanC.xc = F.xc; scanC.tF = ahora;
+  const W = F.W, f = focalL(), LW = carril.LW, ZB = [];
+  for (let Z = 5; Z <= 16; Z += 1) ZB.push(Z);
+  const occ = new Uint8Array(NB * ZB.length);
+  for (const [x, y] of pts) {
+    if (y - yH < 1.5) continue;
+    const [Z, X] = aSuelo(x, y, yH); if (Z < 4.5 || Z >= 16.5) continue;
+    const Xr = X - (F.b * Z + F.c * Z * Z), bi = Math.round((Xr - X0) / PASO); if (bi < 0 || bi >= NB) continue;
+    const zi = Math.min(ZB.length - 1, Math.max(0, Math.round(Z - 5)));
+    for (const d of [-1, 0, 1]) { const b2 = bi + d; if (b2 >= 0 && b2 < NB) occ[b2 * ZB.length + zi] = 1; }
+  }
+  for (let i = 0; i < NB; i++) {
+    const Xr = X0 + i * PASO; let v = 0, o = 0;
+    for (let j = 0; j < ZB.length; j++) {
+      const Z = ZB[j], X = Xr + F.b * Z + F.c * Z * Z, [xi, yi] = deSuelo(Z, X, yH);
+      if (xi < 2 || xi > LW - 3 || yi > y1 || enCaja(xi, yi)) continue;
+      v++; o += occ[i * ZB.length + j];
+    }
+    scanC.vis[i] += v / ZB.length; scanC.acc[i] += o / ZB.length;
+  }
+  // qué parte de lo visible tiene pintura en cada posición a lo ancho (null = esa zona no se ve)
+  const rAt = x => { let best = null; for (let i = Math.round((x - 0.5 - X0) / PASO); i <= Math.round((x + 0.5 - X0) / PASO); i++) { if (i < 0 || i >= NB || scanC.vis[i] < 1.2) continue; const v = scanC.acc[i] / scanC.vis[i]; if (best == null || v > best) best = v; } return best; };
+  // se prueban todas las posibilidades (cuántos carriles y en cuál vas) y se queda la que mejor cuadra con la pintura:
+  // entre carriles, discontinua; en los bordes, continua; más allá del borde, nada a un carril de distancia
+  const nMapa = mapa.via && mapa.via.oneway && mapa.via.porSentido ? mapa.via.porSentido : null;
+  const opciones = nMapa ? [nMapa, nMapa + 1] : [1, 2, 3, 4, 5];
+  // recién salido de un ramal de acceso: lo normal es ir aún por el carril de aceleración (un carril más que la autovía,
+  // separado por la línea gruesa de incorporación, que tiene mucha pintura y parece continua)
+  const trasEnlace = Date.now() - (mapa.tEnlace || 0) < 25000 && mapa.via && mapa.via.tipo === 'autovia';
+  const puntua = (r, que) => {
+    if (r == null) return 0;
+    if (que === 'disc') return r < 0.08 ? -1 : (r < 0.42 ? 1 : (r < 0.55 ? 0 : -0.7));
+    if (que === 'cont') return r < 0.08 ? -1 : (r >= 0.42 ? 1 : (r >= 0.3 ? 0 : -0.6));
+    return r > 0.14 ? -0.4 : 0.2; // más allá del borde
+  };
+  const cand = [];
+  for (const N of opciones) for (let mi = 1; mi <= N; mi++) {
+    const acel = trasEnlace && nMapa && N === nMapa + 1 && mi === N;
+    let p = nMapa && N !== nMapa && !acel ? -1.6 : 0;
+    for (let k = 0; k < mi; k++) { const r0 = rAt(F.xc - W / 2 - k * W); p += acel && k === 0 && r0 != null && r0 >= 0.42 ? 1 : puntua(r0, k === mi - 1 ? 'cont' : 'disc'); }
+    p += puntua(rAt(F.xc - W / 2 - mi * W), 'fuera');
+    for (let k = 0; k <= N - mi; k++) p += puntua(rAt(F.xc + W / 2 + k * W), k === N - mi ? 'cont' : 'disc');
+    p += puntua(rAt(F.xc + W / 2 + (N - mi + 1) * W), 'fuera');
+    cand.push({N, mi, p});
+  }
+  cand.sort((x, y) => y.p - x.p);
+  const g = cand[0], seg2 = cand[1];
+  scanC.ult = {c:cand.slice(0, 3).map(c => c.N + '/' + c.mi + ':' + c.p.toFixed(1)), r:[-3, -2, -1, 0, 1, 2].map(k => { const v = rAt(F.xc + W / 2 + k * W); return v == null ? null : +v.toFixed(2); })};
+  scanC.hist.push(g && g.p >= 1.5 && (!seg2 || g.p - seg2.p >= 0.6) ? g.N + '|' + g.mi : null);
+  while (scanC.hist.length > 12) scanC.hist.shift();
+  // lo mismo durante casi todo el último segundo: se da por bueno
+  if (scanC.hist.length >= 7) {
+    const c = {}; for (const h of scanC.hist) if (h) c[h] = (c[h] || 0) + 1;
+    const best = Object.entries(c).sort((x, y) => y[1] - x[1])[0];
+    if (best && best[1] >= scanC.hist.length * 0.6) { const [N, mi] = best[0].split('|').map(Number); carril.scan = {N, mi, t:ahora}; if (nMapa && N === nMapa) mapa.tEnlace = 0; } // ya en la autovía: se acabó el carril de aceleración
+  }
+}
 /* ---------- cuántos carriles hay y en cuál vas (según la cámara) ---------- */
 // En una fila de la imagen se buscan todas las líneas pintadas que hay dentro de la calzada. Con el ancho de tu carril
 // se cuenta cuántos carriles caben a cada lado (también donde el borde no tiene pintura).
@@ -2631,7 +3217,7 @@ function clasificarVia(ahora){
   const det2 = det.join(' · ');
   if (t !== claseVia.cand) { claseVia.cand = t; claseVia.tCand = ahora; }
   // se cambia cuando lleva unos segundos igual (no por un momento)
-  if (ahora - claseVia.tCand > (fuente === 'mapa' ? 1500 : 5000) || claseVia.tipo == null) {
+  if (ahora - claseVia.tCand > (fuente === 'mapa' ? 4000 : 6000) || claseVia.tipo == null) {
     claseVia.tipo = t; claseVia.detalle = det2; claseVia.fuente = fuente;
     if (t && claseVia.dicho !== t + det2) {
       const primera = claseVia.dicho == null; claseVia.dicho = t + det2;
@@ -2710,7 +3296,10 @@ function buscarObstaculo(yH, y1, enCaja, px, LW){
     for (let x = Math.round(pl); x <= pr; x++) {
       const [xs] = aSeg(x, y); if (xs < 0 || xs >= SEG) continue;
       total++;
-      if (seg.ll[ys * SEG + xs] || enCaja(x, y)) continue;
+      // (lo que la red marca como línea solo se descarta si de verdad parece pintura: clara y sin color;
+      //  a veces marca como "línea" una caja o un objeto de color que hay en el suelo)
+      if (enCaja(x, y)) continue;
+      if (seg.ll[ys * SEG + xs]) { const [lp, sp] = lumA(x, y); if (lp > med + 12 && sp < 40) continue; }
       if (raro(x, y, med) && !raro(x, yC, med)) { hueco++; if (x0 == null) x0 = x; }
     }
     // un objeto de al menos ~40 cm de ancho que corta tu carril
@@ -2739,10 +3328,14 @@ function evaluarAvisos(ahora){
   clasificarVia(ahora);
   if (cfg.avCerca && L) {
     const vms = (v || 0) / 3.6;
-    const ttc = L.vc > 1.5 ? L.d / L.vc : Infinity;
+    const vcF = L.vcL != null ? L.vcL : L.vc;
+    const ttc = vcF > 1.5 ? L.d / vcF : Infinity;
     const hw = vms > 8 ? L.d / vms : Infinity;
-    if (ttc < 2.2 && L.d < 60) avisar('colision', '¡Cuidado, frena! ' + CLASES[L.cls].es + ' muy cerca', 'peligro');
-    else if (hw < cfg.distSeg / 10) avisar('distancia', 'Demasiado cerca del ' + CLASES[L.cls].es.toLowerCase(), 'aviso');
+    // frenada que haría falta para no llegar a él (m/s²): si ya vas frenando con normalidad (parar en un semáforo, en una
+    // retención) no salta la alarma; salta si haría falta frenar fuerte o si el choque es inminente
+    const aNec = vcF > 0 ? vcF * vcF / (2 * Math.max(0.5, L.d - 2)) : 0;
+    if ((ttc < 2.2 && aNec > 3.0 && L.d < 60) || ttc < 1.0) avisar('colision', '¡Cuidado, frena! ' + CLASES[L.cls].es + ' muy cerca', 'peligro');
+    else if (hw < cfg.distSeg / 10) avisar('distancia', 'Demasiado cerca ' + (articulo(L.cls) === 'una ' ? 'de la ' : 'del ') + CLASES[L.cls].es.toLowerCase(), 'aviso');
     // te acercas rápido al de delante (aún no es peligro, pero conviene saberlo)
     else if (L.vc > 3 && L.d < 55 && ttc < 7) avisar('acercando', 'Te acercas ' + (CLASES[L.cls].es === 'Camión' || CLASES[L.cls].es === 'Autobús' ? 'al ' : 'al ') + CLASES[L.cls].es.toLowerCase() + ' de delante', 'info', 10000);
   }
@@ -2757,8 +3350,21 @@ function evaluarAvisos(ahora){
     if (bici) avisar('ciclista', 'Ciclista delante a ' + Math.round(bici.d / 5) * 5 + ' metros', bici.enCarril && bici.d < 35 ? 'aviso' : 'info', 10000);
     const ani = pistas.find(p => CLASES[p.cls].ani && p.enCarril && p.d != null && p.d < 60);
     if (ani) avisar('animal', CLASES[ani.cls].es + ' en la calzada', 'peligro');
+    else {
+      // animales al lado de la carretera (pueden cruzarse): se avisa una vez, sin alarma
+      const aniC = pistas.find(p => CLASES[p.cls].ani && p.d != null && p.d < 70 && p.hits >= 3 && p.lat != null && Math.abs(p.lat) < 8);
+      if (aniC) { const n = pistas.filter(p => p.cls === aniC.cls && p.d != null && p.d < 80).length;
+        avisar('animalCerca', (n > 1 ? 'Animales' : CLASES[aniC.cls].es) + ' junto a la carretera a la ' + (aniC.lat > 0 ? 'derecha' : 'izquierda'), 'aviso', 12000); }
+    }
   }
-  if (cfg.avCarril && carril.salida && (v == null || v >= cfg.velMinCarril)) {
+  // no se avisa de salida de carril cuando el cambio es el que toca hacer: en un ramal (curvas y carril de aceleración),
+  // al incorporarte desde él, al irte al carril de una salida que tienes delante, ni dentro o a la entrada de una rotonda
+  const tAhora = Date.now(), tipoVia = mapa.via && mapa.via.tipo;
+  if (tipoVia === 'enlace' || (mapa.viaW && mapa.viaW.tags && /^(roundabout|circular)$/.test(mapa.viaW.tags.junction || ''))) mapa.tManiobra = tAhora;
+  const maniobra = !modoVideo && (tAhora - (mapa.tManiobra || 0) < 20000
+    || (mapa.ramal && mapa.ramal.tipo === 'salida' && mapa.ramal.d < 350)
+    || (mapa.rotondaProx && mapa.rotondaProx.d < 60));
+  if (cfg.avCarril && carril.salida && !maniobra && (v == null || v >= cfg.velMinCarril)) {
     avisar('carril', carril.salida > 0 ? 'Te sales del carril por la derecha' : 'Te sales del carril por la izquierda', 'aviso');
   }
   if (cfg.avArranque && v != null && v < 3) {
@@ -2818,6 +3424,71 @@ function etiqueta(cx, x, y, texto, fondo, tinta){
   cx.fillStyle = fondo; cx.beginPath(); cx.roundRect ? cx.roundRect(x, y - h, w, h, 4) : cx.rect(x, y - h, w, h); cx.fill();
   cx.fillStyle = tinta; cx.fillText(texto, x + 6, y - 6);
 }
+// Remuestrea una línea a filas fijas entre el horizonte y el capó; null si es absurda
+const lin2D = {L:null, R:null, nL:0, nR:0, saltoL:0, saltoR:0};
+const FILAS_LIN = 14;
+function remuestrear(pts){
+  if (!pts || pts.length < 2 || carril.yHz == null) return null;
+  const yB = carril.yFin || carril.LH, yT = carril.yHz + (yB - carril.yHz) * 0.1, LW = carril.LW || 320;
+  const P = pts.filter(q => isFinite(q[0]) && isFinite(q[1]) && q[1] >= yT - 0.5 && q[1] <= yB + 2).sort((a, b) => b[1] - a[1]);
+  if (P.length < 2) return null;
+  const yMin = P[P.length - 1][1], yMax = P[0][1];
+  if (yMax - yMin < (yB - yT) * 0.2) return null; // demasiado corta para fiarse
+  const out = [];
+  for (let k = 0; k < FILAS_LIN; k++) {
+    const y = yB - (yB - yT) * k / (FILAS_LIN - 1);
+    if (y > yMax + 0.5 || y < yMin - 0.5) { out.push(null); continue; }
+    let x = null;
+    for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i]; if (a[1] >= y && b[1] <= y) { x = a[1] === b[1] ? a[0] : a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]); break; } }
+    if (x == null || x < -LW * 0.6 || x > LW * 1.6) { out.push(null); continue; }
+    out.push([x, y]);
+  }
+  // SIN ZIGZAGS NI QUIEBROS: la línea que se pinta es una curva suave (parábola) ajustada a los puntos que siguen la pintura;
+  // así no se dobla en cada trazo de la discontinua y no "salta" de una imagen a otra
+  const v = out.filter(Boolean);
+  if (v.length < 3) return null;
+  const y0 = carril.yHz, t = q => (q[1] - y0) / (yB - y0); // 0 en el horizonte, 1 abajo
+  let S = [0, 0, 0, 0, 0], B = [0, 0, 0];
+  for (const q of v) { const u = t(q), w = 0.4 + u; S[0] += w; S[1] += w * u; S[2] += w * u * u; S[3] += w * u * u * u; S[4] += w * u * u * u * u; B[0] += w * q[0]; B[1] += w * q[0] * u; B[2] += w * q[0] * u * u; }
+  const det3 = (m) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  const M = [[S[0], S[1], S[2]], [S[1], S[2], S[3]], [S[2], S[3], S[4]]], dM = det3(M);
+  if (Math.abs(dM) < 1e-9) return out;
+  const sol = [0, 1, 2].map(k => det3(M.map((r, i) => r.map((c, j) => j === k ? B[i] : c))) / dM);
+  // si los puntos se apartan mucho de una curva suave, es que se han mezclado dos líneas: no se pinta
+  let err = 0; for (const q of v) { const u = t(q); err = Math.max(err, Math.abs(sol[0] + sol[1] * u + sol[2] * u * u - q[0])); }
+  if (err > LW * 0.06) return null;
+  return out.map(q => q && [sol[0] + sol[1] * t(q) + sol[2] * t(q) * t(q), q[1]]);
+}
+function estabilizarLineas(pL, pR, estL, estR){
+  const LW = carril.LW || 320, res = [];
+  let nL = remuestrear(pL), nR = remuestrear(pR);
+  // la izquierda tiene que quedar a la izquierda de la derecha (si se cruzan, sobra la estimada o la menos segura)
+  if (nL && nR) {
+    let cruces = 0, n = 0; for (let k = 0; k < FILAS_LIN; k++) if (nL[k] && nR[k]) { n++; if (nR[k][0] - nL[k][0] < LW * 0.02) cruces++; }
+    if (n && cruces) { if (estL || (!estR && carril.L && carril.R && carril.L.conf < carril.R.conf)) nL = null; else nR = null; }
+  }
+  for (const [lado, nuevo] of [['L', nL], ['R', nR]]) {
+    const viejo = lin2D[lado];
+    if (!nuevo) {
+      // sin línea: la anterior se mantiene un momento y luego desaparece (mejor nada que una línea inventada)
+      lin2D['n' + lado]++;
+      if (lin2D['n' + lado] > 8) lin2D[lado] = null;
+    } else if (!viejo) { lin2D[lado] = nuevo.map(q => q && q.slice()); lin2D['n' + lado] = 0; lin2D['salto' + lado] = 0; }
+    else {
+      let suma = 0, n = 0; for (let k = 0; k < FILAS_LIN; k++) if (nuevo[k] && viejo[k]) { suma += Math.abs(nuevo[k][0] - viejo[k][0]) * (1 - k / FILAS_LIN); n++; }
+      const salto = n ? suma / n : 0;
+      if (salto > LW * 0.07 && lin2D['salto' + lado] < 5) { lin2D['salto' + lado]++; lin2D['n' + lado]++; } // salto brusco suelto: se ignora
+      else {
+        const al = salto > LW * 0.07 ? 0.5 : 0.3;
+        lin2D[lado] = nuevo.map((q, k) => q && viejo[k] ? [viejo[k][0] * (1 - al) + q[0] * al, q[1]] : (q ? q.slice() : null));
+        lin2D['n' + lado] = 0; lin2D['salto' + lado] = 0;
+      }
+    }
+    const l = lin2D[lado];
+    res.push(l && lin2D['n' + lado] <= 8 ? l.filter(Boolean) : null);
+  }
+  return res.map(r => r && r.length >= 3 ? r : null);
+}
 function dibujar(ahora){
   const W = capa.clientWidth, H = capa.clientHeight; ctx.clearRect(0, 0, W, H);
   const r = rectVideo(), k = r.vw / carril.LW;
@@ -2852,6 +3523,10 @@ function dibujar(ahora){
     pL = SL ? curvaSuelo(SL, 0, zMax) : curvaSuelo(SR, -Wm, zMax); estL = !SL;
     pR = SR ? curvaSuelo(SR, 0, zMax) : curvaSuelo(SL, Wm, zMax); estR = !SR;
   } else { pL = traza(L, carril.trL); pR = traza(R, carril.trR); }
+  // la línea que la cámara VE se pinta tal cual sobre la imagen (encima de la pintura);
+  // el modelo del suelo solo se usa para la línea que no se ve
+  if (L && L.conf >= 0.5) { const t = traza(L, carril.trL); if (t) { pL = t; estL = false; } }
+  if (R && R.conf >= 0.5) { const t = traza(R, carril.trR); if (t) { pR = t; estR = false; } }
   // Donde se ha seguido la pintura, la línea azul va EXACTAMENTE por encima de la blanca (con su curva);
   // más allá de donde se ve la pintura, sigue la curva calculada, empalmada sin saltos.
   const xEn = (pts, y) => { if (!pts) return null; let a = null, b = null; for (const q of pts) { if (q[1] >= y && (!a || q[1] < a[1])) a = q; if (q[1] <= y && (!b || q[1] > b[1])) b = q; } if (!a || !b) return null; return a[1] === b[1] ? a[0] : a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]); };
@@ -2874,6 +3549,14 @@ function dibujar(ahora){
   };
   pL = sobrePintura(carril.trL, pL); if (carril.trL && carril.trL.p && carril.trL.p.length >= 8 && carril.trL.edad <= 2) estL = false;
   pR = sobrePintura(carril.trR, pR); if (carril.trR && carril.trR.p && carril.trR.p.length >= 8 && carril.trR.edad <= 2) estR = false;
+  // Las líneas azules: las del MODELO del carril (dos líneas paralelas que solo se mueven como se mueve una carretera);
+  // si aún no hay modelo, lo que ve la cámara, sin pasar del horizonte, sin zigzags y suavizado entre imágenes
+  const lm = lineasModelo();
+  if (lm) { pL = lm.L; pR = lm.R; estL = !(suelo.L && suelo.L.conf > 0.45); estR = !(suelo.R && suelo.R.conf > 0.45); }
+  // en una rotonda (y al llegar a ella) no hay "carril recto" que pintar: las líneas se quitan y manda el dibujo de la rotonda
+  const enRotonda = !modoVideo && ((mapa.viaW && mapa.viaW.tags && /^(roundabout|circular)$/.test(mapa.viaW.tags.junction || '')) || (() => { const d = rotondaDist(); return d != null && d < 45; })());
+  if (enRotonda) { pL = pR = null; lin2D.L = lin2D.R = null; }
+  [pL, pR] = estabilizarLineas(pL, pR, estL, estR);
   // contorno del asfalto (dónde acaba la carretera a cada lado)
   const bd = carril.borde;
   if (bd && bd.l && bd.r && cfg.verBordes === true) { // solo si se pide expresamente (no aporta al conductor)
@@ -2893,7 +3576,9 @@ function dibujar(ahora){
   ctx.lineWidth = 4; ctx.strokeStyle = colCarril;
   for (const [ln, pts, tipo, est] of [[L, pL, carril.tipoL, estL], [R, pR, carril.tipoR, estR]]) {
     if (!pts) continue;
-    ctx.setLineDash(est ? [6, 10] : (tipo === 'continua' ? [] : [18, 14]));
+    // trazo continuo encima de la pintura: unos trazos fijos en pantalla "saltan" al moverse la pintura de la carretera
+    // (la discontinua se distingue en el 3D); la línea solo estimada, más fina y tenue
+    ctx.setLineDash([]); ctx.lineWidth = est ? 2.5 : (tipo === 'discontinua' ? 3.5 : 4.5);
     ctx.globalAlpha = est ? 0.35 : Math.min(1, (ln ? ln.conf : 0.5) + 0.2); ctx.beginPath();
     pts.forEach(([x, y], k) => { const [X, Y] = aP(x, y); k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
     ctx.stroke();
@@ -2933,8 +3618,8 @@ function dibujar(ahora){
     const esL = p === Ld;
     ctx.lineWidth = esL ? 3.5 : 2; ctx.strokeStyle = c.col; ctx.strokeRect(x, y, w, h);
     const lat = p.lat != null && !p.enCarril && Math.abs(p.lat) > 1 ? ' · ' + Math.abs(p.lat).toFixed(1).replace('.', ',') + ' m ' + (p.lat < 0 ? 'izq' : 'dch') : '';
-    const frente = p.luz === 'blanca' || (p.vc > (velocidad() || 0) / 3.6 + 6 && p.vc > 8);
-    const txt = c.es + (p.semaforo ? ' ' + p.semaforo : '') + (p.aparcado ? ' aparcado' : (frente ? ' de frente' : '')) + (p.d != null ? ' · ' + Math.round(p.d) + ' m' : '') + lat;
+    const frente = p.luz === 'blanca' || (p.nFrente || 0) >= 4;
+    const txt = c.es + (p.semaforo ? ' ' + p.semaforo : '') + (p.teAdelanta && ahora - p.teAdelanta < 4000 ? ' te adelanta' : '') + (p.aparcado ? ' aparcado' : (frente && c.veh ? ' de frente' : '')) + (p.d != null ? ' · ' + Math.round(p.d) + ' m' : '') + lat;
     etiqueta(ctx, x - 1, y - 2, txt, c.col, c.col === '#4CC2FF' ? '#04121C' : (c.col === '#F5A524' ? '#1F1300' : '#1A0302'));
   }
 }
@@ -2949,7 +3634,9 @@ function pintarHud(ahora){
   if (grabador && grabador.state === 'recording') est = 'Grabando · ' + est;
   $('#estado').textContent = est;
   let tc;
-  if (carril.pisando) tc = 'Estás pisando la línea' + ((carril.ultLado > 0 ? carril.tipoR : carril.tipoL) === 'continua' ? ' continua' : '');
+  if (carril.sinVia) tc = 'No se ve la carretera: apunta la cámara al frente';
+  else if (!modoVideo && ((mapa.viaW && mapa.viaW.tags && /^(roundabout|circular)$/.test(mapa.viaW.tags.junction || '')) || (rotondaDist() != null && rotondaDist() < 45))) tc = 'Rotonda: circula por el anillo';
+  else if (carril.pisando) tc = 'Estás pisando la línea' + ((carril.ultLado > 0 ? carril.tipoR : carril.tipoL) === 'continua' ? ' continua' : '');
   else if (carril.salida) tc = carril.salida > 0 ? 'Te vas a la derecha' : 'Te vas a la izquierda';
   else {
     // posición respecto a tu sitio normal en el carril (por si el móvil no está en el centro del parabrisas)
@@ -2973,7 +3660,10 @@ function pintarHud(ahora){
     $('#viaNombre').textContent = via ? via.nombre : (claseVia.tipo ? claseVia.tipo + ' (según ' + (claseVia.fuente === 'IA' ? 'la IA' : 'la cámara') + ')' : (mapa.estado || sinGps));
     const datos = [];
     if (via) datos.push(claseVia.tipo || NOMBRE_TIPO[via.tipo]);
-    if (claseVia.detalle) datos.push(claseVia.detalle);
+    // en qué carril vas (si hay más de uno en tu sentido)
+    const g = ultimaGeo, acelC = g && Date.now() - (mapa.tEnlace || 0) < 25000 && mapa.via && mapa.via.tipo === 'autovia' && mapa.via.porSentido && g.N > mapa.via.porSentido && g.mi === g.N;
+    const posC = acelC ? 'vas por el carril de aceleración' : g && !g.contrario && g.N >= 2 && !(mapa.via && mapa.via.tipo === 'enlace') ? (g.mi === 1 ? 'vas por el izquierdo' : (g.mi === g.N ? 'vas por el derecho' : (g.N === 3 ? 'vas por el central' : 'vas por el ' + g.mi + 'º empezando por la izquierda'))) : '';
+    if (claseVia.detalle) datos.push(claseVia.detalle + (posC ? ' · ' + posC : ''));
     if (carril.forma && carril.forma !== 'recta') datos.push(carril.forma);
     if (!via && sinGps && $('#viaNombre').textContent !== sinGps) datos.push(sinGps);
     if (via) datos.push('mapa ' + (mapa.fuente || 'OpenStreetMap')); if (mapa.estadoHere) datos.push(mapa.estadoHere);
@@ -3202,13 +3892,21 @@ function moverCamara(){
   const a = 1 - Math.exp(-dt / 1.2), b = 1 - Math.exp(-dt / 0.6);
   camDin.k += (kObj - camDin.k) * a; camDin.yaw += (yObj - camDin.yaw) * b;
 }
+// Lo que viene del mapa (puentes, ramales, gálibos…) se calcula en cada posición del GPS (una o dos veces por segundo).
+// Entre una posición y la siguiente se descuenta lo que has avanzado, para que el 3D vaya a la vez que la cámara
+// y no a saltos ni con retraso
+function avanceMapa(t){
+  t = t || mapa.tFix;
+  if (modoVideo || !t) return 0;
+  return Math.min(2.5, (Date.now() - t) / 1000) * (velocidad() || 0) / 3.6;
+}
 function camara3D(W, H){
   const alto = H / W > 0.9, muyAlto = H / W > 1.1, K = camDin.k, cy0 = Math.cos(camDin.yaw), sy0 = Math.sin(camDin.yaw);
   // pantalla alta (3D grande en vertical): cámara virtual más cerca, para que tu coche quede abajo y se vea más carretera
   // como en la pantalla de Tesla: cámara alta y por detrás, tu coche pequeño abajo y mucha carretera por delante
   const cam = {x:0, y:(muyAlto ? 7.5 : (alto ? 7 : 6)) * K, z:(muyAlto ? -16 : (alto ? -17 : -16)) * K}, mira = (muyAlto ? 26 : 32) * K;
   const pitch = Math.atan2(cam.y, mira - cam.z), cp = Math.cos(pitch), sp = Math.sin(pitch);
-  const f = muyAlto ? Math.min(W * 0.95, H * 0.8) : Math.min(W * 0.7, H * 1.15), cx = W / 2, cy = H * (muyAlto ? 0.3 : (alto ? 0.28 : 0.33));
+  const f = muyAlto ? Math.min(W * 0.95, H * 0.8) : Math.min(W * 0.7, H * 1.15), cx = W / 2, cy = H * (muyAlto ? 0.4 : (alto ? 0.4 : 0.33)); // (en vertical, el fondo de la carretera queda por debajo del recuadro de arriba)
   const P = (x, y, z) => {
     // giro hacia la curva alrededor de TU coche (así tu coche se queda en su sitio y la carretera se ve centrada)
     const zr = z + 4.4, xg = x * cy0 - zr * sy0, zg = x * sy0 + zr * cy0 - 4.4;
@@ -3291,12 +3989,37 @@ function figura(P, cls, x, z, col){
     bloque(P, x - 0.25, x + 0.25, 0.95, 1.6, z + 0.6, z + 1.1, col);
     luces(P, x, 0.3, 0.75, z);
   } else {
-    // turismo con la forma de un coche (maletero, luna trasera inclinada, techo, parabrisas y capó), como en Tesla
-    const la = c.la, al = c.al;
-    const perfil = [[0, 0.3], [0, 0.78], [0.25, 0.92], [la * 0.24, 0.98], [la * 0.36, al], [la * 0.66, al], [la * 0.8, 1.0], [la, 0.86], [la, 0.3]];
-    carroceria(P, x - a, x + a, z, perfil, col, [3, 5]);
-    luces(P, x, a, 0.72, z);
+    // turismo de líneas suaves, como los coches de la pantalla de Tesla
+    cocheSuave(P, x, z, col, c.an, c.la, Math.min(1.5, c.al), false);
   }
+}
+// Coche de líneas suaves visto desde atrás y arriba (estilo de la pantalla de Tesla): techo de cristal más estrecho
+// que la carrocería, luna trasera inclinada, maletero corto, barra de luz roja de lado a lado y sombra suave
+function cocheSuave(P, x, z, col, an, la, al, propio){
+  const a = an / 2, Q = (dx, y, dz) => P(x + dx, y, z + dz);
+  // sombra suave (dos capas)
+  poli([Q(-a * 1.12, 0.01, -0.4), Q(a * 1.12, 0.01, -0.4), Q(a * 1.12, 0.01, la + 0.35), Q(-a * 1.12, 0.01, la + 0.35)], 'rgba(0,0,0,.14)');
+  poli([Q(-a * 0.92, 0.01, -0.12), Q(a * 0.92, 0.01, -0.12), Q(a * 0.92, 0.01, la + 0.08), Q(-a * 0.92, 0.01, la + 0.08)], 'rgba(0,0,0,.26)');
+  const yB = 0.3, yC = 0.88, k = 0.14; // bajos, cintura y chaflán de las esquinas
+  // laterales de la carrocería (se ven un poco desde arriba y atrás)
+  for (const sg of [-1, 1]) poli([Q(sg * a, yB, k), Q(sg * a, yB, la - k), Q(sg * a * 0.95, yC, la - k), Q(sg * a * 0.95, yC, k)], tono(col, 0.78));
+  // capó y parte de arriba de la carrocería (la cintura)
+  poli([Q(-a * 0.95, yC, la - k), Q(a * 0.95, yC, la - k), Q(a * 0.8, yC - 0.06, la), Q(-a * 0.8, yC - 0.06, la)], tono(col, 1.0));
+  poli([Q(-a * 0.95, yC, k), Q(a * 0.95, yC, k), Q(a * 0.95, yC, la - k), Q(-a * 0.95, yC, la - k)], tono(col, 1.08));
+  // habitáculo de cristal: parabrisas, techo y luna trasera, todo de una pieza y más estrecho que la carrocería
+  const r0 = la * 0.14, r1 = la * 0.32, r2 = la * 0.6, r3 = la * 0.78, w0 = a * 0.86, w1 = a * 0.66;
+  const vid = tema.dia ? '#27313D' : '#12171E', vid2 = tema.dia ? '#334051' : '#1A212B';
+  poli([Q(-w0, yC, r3), Q(w0, yC, r3), Q(w1, al, r2), Q(-w1, al, r2)], vid2);
+  for (const sg of [-1, 1]) poli([Q(sg * w0, yC, r3), Q(sg * w1, al, r2), Q(sg * w1, al, r1), Q(sg * w0, yC, r0)], tono(col, 0.86));
+  poli([Q(-w1, al, r1), Q(w1, al, r1), Q(w1, al, r2), Q(-w1, al, r2)], vid);
+  poli([Q(-w0, yC, r0), Q(w0, yC, r0), Q(w1, al, r1), Q(-w1, al, r1)], vid2);
+  poli([Q(-w1 * 0.9, al + 0.004, r1 + 0.04), Q(w1 * 0.9, al + 0.004, r1 + 0.04), Q(w1 * 0.9, al + 0.004, r1 + 0.1), Q(-w1 * 0.9, al + 0.004, r1 + 0.1)], 'rgba(255,255,255,.2)');
+  // trasera con las esquinas redondeadas (chaflán), barra de luz roja de lado a lado y difusor
+  poli([Q(-a * 0.95, yC, k), Q(a * 0.95, yC, k), Q(a, yC - 0.12, 0), Q(a, yB + 0.06, 0), Q(a * 0.92, yB, 0), Q(-a * 0.92, yB, 0), Q(-a, yB + 0.06, 0), Q(-a, yC - 0.12, 0)], tono(col, 0.9));
+  const rojo = propio ? '#FF3B30' : '#E0453A';
+  poli([Q(-a * 0.97, 0.7, -0.002), Q(a * 0.97, 0.7, -0.002), Q(a * 0.97, 0.75, -0.002), Q(-a * 0.97, 0.75, -0.002)], rojo);
+  for (const sg of [-1, 1]) poli([Q(sg * a * 0.99, 0.64, -0.002), Q(sg * a * 0.62, 0.66, -0.002), Q(sg * a * 0.62, 0.76, -0.002), Q(sg * a * 0.99, 0.76, -0.002)], rojo);
+  poli([Q(-a * 0.85, yB + 0.01, -0.002), Q(a * 0.85, yB + 0.01, -0.002), Q(a * 0.85, yB + 0.12, -0.002), Q(-a * 0.85, yB + 0.12, -0.002)], tema.dia ? '#4A5058' : '#15181C');
 }
 // Colores al estilo Tesla: fondo gris, carretera gris con líneas blancas y el paisaje en tonos apagados
 function apagar(c, k, base){
@@ -3418,19 +4141,46 @@ function geometriaVia(){
   if (camOk) { const h = carril.histN || (carril.histN = []); if (!h.length || ahora - h[h.length - 1].t > 400) h.push({t:ahora, n:carril.cam.N}); while (h.length && ahora - h[0].t > 45000) h.shift(); }
   if (!N && carril.histN && carril.histN.length) N = Math.max(...carril.histN.map(q => q.n));
   if (!N) { N = 2; contrario = false; }
+  // en autovía hay al menos dos carriles por sentido (aunque el mapa no lo diga)
+  if (mapa.via && mapa.via.tipo === 'autovia' && !mapa.via.porSentido && N < 2) N = 2;
   N = Math.max(1, Math.min(6, N));
   // EN QUÉ CARRIL VAS. Por defecto, el de la derecha (lo normal). Solo se te pone más a la izquierda si durante
   // 3 segundos seguidos se ve claro: tu línea derecha es discontinua Y la cámara ve otro carril a tu derecha.
   // (Una línea mal leída un momento ya no te cambia de carril.)
+  // lo que cuenta la cámara a cada lado (ver escanearCarriles): manda si lo ha visto claro en el último segundo y medio
+  const sc = carril.scan && ahora - carril.scan.t < 1500 && !contrario ? carril.scan : null;
+  // si la cámara lo contó hace poco y ahora no lo ve claro (un camión tapa, faltan trozos de línea), se sigue en el mismo carril
+  const scViejo = !sc && carril.scan && ahora - carril.scan.t < 30000 && !contrario && carril.estMi;
+  if (sc && (!mapa.via || sc.N > N)) N = sc.N; // sin mapa, o un carril más que el mapa (p. ej. el de aceleración)
   let objetivo = N;
-  if (!contrario && N > 1) {
+  if (sc) {
+    objetivo = Math.max(1, Math.min(N, sc.mi));
+  } else if (Date.now() - (mapa.tEnlace || 0) < 25000 && mapa.via && mapa.via.tipo === 'autovia' && !/Enlace/.test(mapa.via.clase || '')) {
+    N = Math.min(6, N + 1); objetivo = N; if (carril.estMi) { carril.estMi.val = carril.estMi.cand = N; } // por el carril de aceleración, a la derecha de todo
+  } else if (scViejo) {
+    objetivo = Math.max(1, Math.min(N, carril.estMi.val));
+  } else if (!contrario && N > 1) {
     const ld = carril.tipoR, li = carril.tipoL;
     const hayDerecha = ld === 'discontinua' && camOk && carril.cam.N > carril.cam.mi;
     if (hayDerecha) objetivo = li === 'continua' ? 1 : Math.max(1, Math.min(N - 1, camOk ? carril.cam.mi : N - 1));
   } else if (contrario) objetivo = 1;
   const est = carril.estMi || (carril.estMi = {val:objetivo, cand:objetivo, t:ahora});
+  // CAMBIOS DE CARRIL que ve la cámara: al cruzar una línea, tu posición en el carril salta de un lado al otro
+  // (de +1,7 m a −1,7 m): eso es que te has pasado al carril de al lado, y se mueve tu coche en el 3D
+  const offA = carril.offM, prevO = carril.offPrevM;
+  if (!sc && !scViejo && offA != null && prevO != null && ahora - (carril.tOffPrev || 0) < 600 && Math.abs(offA - prevO) > 2.2 && !contrario) { // (si la cámara cuenta los carriles, manda ella)
+    const paso = offA < prevO ? 1 : -1; // salto hacia negativo = te has ido a la derecha
+    est.val = Math.max(1, Math.min(N, est.val + paso)); est.cand = est.val; est.t = ahora; carril.tCambioCarril = ahora;
+  }
+  if (offA != null) { carril.offPrevM = offA; carril.tOffPrev = ahora; }
+  // durante un rato después de un cambio visto, manda el cambio (salvo que las líneas digan claramente que estás en un extremo)
+  if (!sc && !scViejo && ahora - (carril.tCambioCarril || 0) < 20000 && !contrario) {
+    if (carril.tipoR === 'continua' && camOk && carril.cam.N <= carril.cam.mi) objetivo = N;
+    else if (carril.tipoL === 'continua' && N > 1) objetivo = 1;
+    else objetivo = est.val;
+  }
   if (objetivo !== est.cand) { est.cand = objetivo; est.t = ahora; }
-  if (est.cand !== est.val && ahora - est.t > (est.cand > est.val ? 1500 : 3000)) est.val = est.cand; // volver a la derecha cuesta menos
+  if (est.cand !== est.val && ahora - est.t > (sc ? 600 : (est.cand > est.val ? 1500 : 3000))) est.val = est.cand; // volver a la derecha cuesta menos
   mi = Math.max(1, Math.min(N, est.val));
   const lineas = [];
   for (let j = 1; j < N; j++) {
@@ -3446,7 +4196,7 @@ function geometriaVia(){
   }
   return {N, mi, contrario, contrarioN:contrario ? Math.max(1, Math.min(3, N)) : 0, lineas};
 }
-let ramal3D = null, rotonda3D = null;
+let ramal3D = null, rotonda3D = null, ultimaGeo = null;
 /* ---------- rotonda delante: del mapa, de una señal leída, de la IA o de la cámara ---------- */
 const rotonda = {d0:null, odo:0, t:0, fuente:''};
 function marcarRotonda(d, fuente){
@@ -3455,7 +4205,7 @@ function marcarRotonda(d, fuente){
   rotonda.d0 = d; rotonda.odo = odo3d; rotonda.t = performance.now(); rotonda.fuente = fuente;
 }
 function rotondaDist(){
-  if (mapa.proximo && mapa.proximo.tipo === 'rotonda' && !modoVideo && mapa.proximo.d < 300) return mapa.proximo.d;
+  if (mapa.rotondaProx && !modoVideo && mapa.rotondaProx.d < 400 && gps.pos && Date.now() - (mapa.tRot || 0) < 6000) return mapa.rotondaProx.d - ((velocidad() || 0) / 3.6) * (Date.now() - mapa.tRot) / 1000;
   if (rotonda.d0 == null) return null;
   const d = rotonda.d0 - (odo3d - rotonda.odo);
   // se olvida al pasarla o si hace mucho que se vio
@@ -3467,6 +4217,40 @@ function buscarRotondas(){
   for (const sn of senLocal) if (sn.lectura && !sn.rotOk) { sn.rotOk = 1; if (esRotonda(sn.lectura)) marcarRotonda(sn.d != null ? Math.max(30, sn.d + 40) : 80, 'señal'); }
   for (const sn of ia.senales) if (!sn.rotOk) { sn.rotOk = 1; if (esRotonda(sn)) marcarRotonda(80, 'señal'); }
   if (carril.forma && /rotonda/.test(carril.forma) && rotondaDist() == null) marcarRotonda(12, 'cámara');
+}
+function panelRotonda(c, W, H, inf, d){
+  const S = Math.max(96, Math.min(150, Math.min(W, H) * 0.34)), x0 = 8, y0 = H - 34 - S, cx = x0 + S / 2, cy = y0 + S * 0.44;
+  c.save();
+  c.fillStyle = 'rgba(11,14,19,.82)'; c.beginPath(); c.roundRect ? c.roundRect(x0, y0, S, S, 10) : c.rect(x0, y0, S, S); c.fill();
+  const R = S * 0.2, an = Math.max(5, S * 0.07);
+  c.lineCap = 'round';
+  // brazos: el tuyo abajo (de donde vienes) y las salidas a su ángulo real
+  const brazo = (ang, col, ancho, largo) => { const a = ang * Math.PI / 180; c.strokeStyle = col; c.lineWidth = ancho; c.beginPath(); c.moveTo(cx + Math.sin(a) * R, cy - Math.cos(a) * R); c.lineTo(cx + Math.sin(a) * largo, cy - Math.cos(a) * largo); c.stroke(); };
+  for (const b of inf.salidas) brazo(b.ang, '#6B7686', an, S * 0.46);
+  brazo(180, '#4CC2FF', an, S * 0.5);
+  // anillo
+  c.strokeStyle = '#6B7686'; c.lineWidth = an; c.beginPath(); c.arc(cx, cy, R, 0, 2 * Math.PI); c.stroke();
+  c.fillStyle = tema.dia ? '#7FB35A' : '#3F7A3A'; c.beginPath(); c.arc(cx, cy, R - an / 2 - 1, 0, 2 * Math.PI); c.fill();
+  // sentido de giro (contrario a las agujas del reloj)
+  c.strokeStyle = '#E8ECF2'; c.lineWidth = 1.5; c.beginPath(); c.arc(cx, cy, R, 0.3 * Math.PI, -0.3 * Math.PI, true); c.stroke();
+  // números de salida
+  c.font = '800 11px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (const b of inf.salidas) { const a = b.ang * Math.PI / 180, ex = cx + Math.sin(a) * S * 0.36, ey = cy - Math.cos(a) * S * 0.36;
+    c.fillStyle = '#4CC2FF'; c.beginPath(); c.arc(ex, ey, 8, 0, 2 * Math.PI); c.fill(); c.fillStyle = '#04121C'; c.fillText(String(b.n), ex, ey + 0.5); }
+  c.textBaseline = 'alphabetic'; c.fillStyle = '#E8ECF2'; c.font = '700 11px system-ui, sans-serif';
+  c.fillText('Rotonda · ' + Math.max(0, Math.round(d / 5) * 5) + ' m', cx, y0 + S - 8, S - 8);
+  c.restore();
+  // nombres de las salidas, al lado del dibujo
+  const nombres = inf.salidas.filter(b => b.nombre).slice(0, 4);
+  if (nombres.length) {
+    c.save(); c.font = '600 11px system-ui, sans-serif'; c.textAlign = 'left';
+    const lineas = nombres.map(b => b.n + 'ª  ' + b.nombre), wMax = Math.min(W - S - 24, Math.max(...lineas.map(t => c.measureText(t).width)) + 14);
+    if (wMax > 60) {
+      c.fillStyle = 'rgba(11,14,19,.75)'; c.beginPath(); c.roundRect ? c.roundRect(x0 + S + 6, y0, wMax, lineas.length * 16 + 8, 8) : c.rect(x0 + S + 6, y0, wMax, lineas.length * 16 + 8); c.fill();
+      c.fillStyle = '#E8ECF2'; lineas.forEach((t, i) => c.fillText(t, x0 + S + 13, y0 + 17 + i * 16, wMax - 12));
+    }
+    c.restore();
+  }
 }
 function dibujar3D(){
   const W = l3d.clientWidth, H = l3d.clientHeight;
@@ -3516,7 +4300,7 @@ function dibujar3D(){
   if (fondoIA === 'mar') { c3d.fillStyle = tema.dia ? '#4F86B8' : '#13263A'; c3d.fillRect(0, hz - 3, W, 6); }
   // dónde vas dentro del carril: el mismo cálculo que las líneas de la cámara (en metros)
   const desp = carril.offM != null ? Math.max(-1.6, Math.min(1.6, carril.offM)) : (carril.off == null ? 0 : carril.off * 3.5);
-  const geo = geometriaVia();
+  const geo = geometriaVia(); ultimaGeo = geo;
   const xI = (1 - geo.mi) * 3.5 - 1.75 - (geo.contrario ? 3.5 * geo.contrarioN : 0) - 0.6, xD = (geo.N - geo.mi) * 3.5 + 1.75 + 0.6;
   const borde = Math.max(-xI, xD);
   const fuera = (sx, k) => (sx < 0 ? xI - k : xD + k) - desp;
@@ -3566,40 +4350,62 @@ function dibujar3D(){
   }
   if (dRot != null && dRot < LEJOS - 10) {
     // la rotonda: anillo de asfalto con la isleta verde en medio y la línea blanca del borde
-    const R = 16, Ri = 8;
+    const infR = mapa.rotondaProx && mapa.rotondaProx.info && !modoVideo ? mapa.rotondaProx.info : null;
+    const R = infR ? Math.max(9, Math.min(35, infR.r + 3)) : 16, Ri = infR ? Math.max(4, R - 9) : 8;
     // al entrar, la rotonda se queda con la isleta a tu izquierda y tú circulas por el anillo
     const dentro = dRot < 0 ? Math.min(1, -dRot / 8) : 0, zc = dRot < 0 ? Math.max(dRot + R, 2) : dRot + R, xc = -desp - dentro * (R + Ri) / 2;
     const disco = (r, col, y) => { const pts = []; for (let i = 0; i < 72; i++) { const a = i / 72 * 2 * Math.PI, z = Math.max(CERCA + 0.05, zc + r * Math.cos(a)); pts.push(P(xc + r * Math.sin(a), y, z)); }
       if (pts.some(q => !q)) return; c3d.beginPath(); pts.forEach(([x, y], i) => i ? c3d.lineTo(x, y) : c3d.moveTo(x, y)); c3d.closePath(); c3d.fillStyle = col; c3d.fill(); };
     // salidas de la rotonda (izquierda, enfrente y derecha)
-    for (const ang of [-Math.PI / 2, 0, Math.PI / 2]) { const ex = Math.sin(ang), ez = Math.cos(ang);
+    const angs = infR && infR.salidas.length ? infR.salidas.map(b => b.ang * Math.PI / 180) : [-Math.PI / 2, 0, Math.PI / 2];
+    for (const ang of angs) { const ex = Math.sin(ang), ez = Math.cos(ang);
       const bx = xc + ex * R, bz = zc + ez * R, px = ez * 3.2, pz = -ex * 3.2;
       poli([P(bx - px, 0.003, bz - pz), P(bx + px, 0.003, bz + pz), P(bx + px + ex * 30, 0.003, bz + pz + ez * 30), P(bx - px + ex * 30, 0.003, bz - pz + ez * 30)], PAL.asf[1]); }
     disco(R + 0.8, '#E8ECF2', 0.004); disco(R, PAL.asf[1], 0.005);
     disco(Ri + 0.8, '#E8ECF2', 0.006); disco(Ri, tema.dia ? '#7FB35A' : '#3F7A3A', 0.007);
+    // el número de cada salida encima de su carretera (1ª = la primera a la derecha)
+    if (infR) { c3d.font = '800 12px system-ui, sans-serif'; c3d.textAlign = 'center';
+      for (const b of infR.salidas) { const a = b.ang * Math.PI / 180, e = P(xc + Math.sin(a) * (R + 9), 0.5, Math.max(CERCA + 1, zc + Math.cos(a) * (R + 9)));
+        if (!e) continue; c3d.fillStyle = '#4CC2FF'; c3d.beginPath(); c3d.arc(e[0], e[1] - 8, 9, 0, 2 * Math.PI); c3d.fill(); c3d.fillStyle = '#04121C'; c3d.fillText(String(b.n), e[0], e[1] - 4); } }
     const q = P(xc, 3, Math.max(CERCA + 1, zc - R));
     rotonda3D = q ? {x:q[0], y:q[1], txt:'Rotonda · ' + Math.max(0, Math.round(dRot / 5) * 5) + ' m'} : null;
   }
-  const ram = mapa.ramal && !modoVideo ? {tipo:mapa.ramal.tipo, lado:mapa.ramal.lado || 1, d:mapa.ramal.d} : (carril.salidaD && dRot == null ? {tipo:'salida', lado:1, d:35} : null);
-  if (ram && ram.d < 160) {
-    const borde = ram.lado > 0 ? xD - desp : xI - desp, sal = ram.tipo === 'salida';
+  const avM = avanceMapa(mapa.tRuta);
+  const ram = mapa.ramal && !modoVideo ? {tipo:mapa.ramal.tipo, lado:mapa.ramal.lado || 1, d:mapa.ramal.d - avM} : (carril.salidaD && dRot == null ? {tipo:'salida', lado:1, d:35} : null);
+  // trazos gruesos y cortos de los carriles de aceleración y deceleración (1 m pintado, 1 m sin pintar)
+  const trazosGruesos = (x, z0, z1) => { for (let z = Math.max(CERCA, z0); z < Math.min(LEJOS, z1); z += 2) tira(x - 0.13, x + 0.13, 0.014, z, z + 1, '#F2F4F7'); };
+  ramal3D = null;
+  if (ram && ram.d < LEJOS) {
+    const sal = ram.tipo === 'salida', ld = ram.lado, borde = ld > 0 ? xD - 0.6 - desp : xI + 0.6 - desp;
+    // carril pegado a la carretera: de DECELERACIÓN antes de la salida, de ACELERACIÓN después de la incorporación
+    const zc0 = sal ? ram.d - 130 : ram.d, zc1 = sal ? ram.d : ram.d + 160, cuna = 40;
+    const ancho = z => z < zc0 ? 0 : (sal ? Math.min(1, (z - zc0) / cuna) : (z > zc1 - cuna ? Math.max(0, (zc1 - z) / cuna) : 1)) * 3.5;
+    const ext = [], int = [];
+    for (let z = Math.max(CERCA, zc0); z <= Math.min(LEJOS, zc1); z += 3) { const w = ancho(z); int.push(P(borde, 0.006, z)); ext.push(P(borde + ld * w, 0.006, z)); }
+    const q1 = int.concat(ext.reverse()).filter(Boolean);
+    if (q1.length > 3) { c3d.beginPath(); q1.forEach(([x, y], i) => i ? c3d.lineTo(x, y) : c3d.moveTo(x, y)); c3d.closePath(); c3d.fillStyle = PAL.asf[1]; c3d.fill(); }
+    trazosGruesos(borde, sal ? zc0 + cuna : zc0, sal ? zc1 : zc1 - cuna);
+    // el ramal que se separa (salida) o que llega (incorporación), con los bordes en verde
     const z0 = sal ? ram.d : Math.max(CERCA, ram.d - 110), z1 = sal ? Math.min(LEJOS, ram.d + 110) : ram.d;
-    const aparta = z => 0.004 * Math.pow(sal ? z - ram.d : ram.d - z, 2) * ram.lado; // se separa de la carretera poco a poco
+    const aparta = z => 0.004 * Math.pow(sal ? z - ram.d : ram.d - z, 2) * ld;
     const izq = [], der = [];
-    for (let z = Math.max(CERCA, z0); z <= z1; z += 4) {
-      const xa = borde + aparta(z) - (ram.lado > 0 ? 0.3 : 3.2), xb = xa + 3.5;
-      izq.push(P(xa, 0.004, z)); der.push(P(xb, 0.004, z));
-    }
+    for (let z = Math.max(CERCA, z0); z <= z1; z += 4) { const xa = borde + aparta(z) + (ld > 0 ? 0 : -3.5), xb = xa + 3.5; izq.push(P(xa, 0.004, z)); der.push(P(xb, 0.004, z)); }
     const q = izq.concat(der.reverse()).filter(Boolean);
-    if (q.length > 3) {
-      c3d.beginPath(); q.forEach(([x, y], i) => i ? c3d.lineTo(x, y) : c3d.moveTo(x, y)); c3d.closePath();
-      c3d.fillStyle = PAL.asf[0]; c3d.fill();
-      // bordes del ramal en verde y bien marcados, para que se vea por dónde sale o entra
-      c3d.strokeStyle = '#5BD48A'; c3d.lineWidth = 3; c3d.stroke();
-    }
-    const et = P(borde + aparta(sal ? Math.min(z1, ram.d + 40) : Math.max(z0, ram.d - 40)) + ram.lado * 1.5, 1.2, sal ? Math.min(z1, ram.d + 40) : Math.max(z0, ram.d - 40));
-    ramal3D = et ? {x:et[0], y:et[1], txt:(sal ? 'Salida ' : 'Incorporación ') + (ram.lado > 0 ? '→' : '←') + (mapa.ramal && !modoVideo ? ' · ' + Math.round(ram.d) + ' m' : '')} : null;
-  } else ramal3D = null;
+    if (q.length > 3) { c3d.beginPath(); q.forEach(([x, y], i) => i ? c3d.lineTo(x, y) : c3d.moveTo(x, y)); c3d.closePath(); c3d.fillStyle = PAL.asf[0]; c3d.fill(); c3d.strokeStyle = '#5BD48A'; c3d.lineWidth = 3; c3d.stroke(); }
+    const zE = sal ? Math.max(CERCA + 2, Math.min(LEJOS - 5, ram.d - 40)) : Math.max(CERCA + 2, Math.min(LEJOS - 5, ram.d + 40)), et = P(borde + ld * 1.75, 1.4, zE);
+    ramal3D = et ? {x:et[0], y:et[1], txt:(sal ? 'Carril de deceleración · salida ' : 'Carril de aceleración · incorporación ') + (ld > 0 ? '→' : '←') + (mapa.ramal && !modoVideo ? ' ' + Math.round(ram.d) + ' m' : '')} : null;
+  }
+  // vas por un ramal de acceso: se ven los carriles de la carretera a la que te incorporas y tu carril de aceleración
+  const finR = mapa.finEnlace ? {d:mapa.finEnlace.d - avM} : null;
+  if (!ramal3D && finR && finR.d < LEJOS && !modoVideo) {
+    const zj = finR.d, bI = xI + 0.6 - desp;
+    tira(bI - 7.4, bI, 0.005, Math.max(CERCA, zj - 60), LEJOS, PAL.asf[1]);
+    for (let z = Math.max(CERCA, zj - 60); z < LEJOS; z += 12) tira(bI - 3.63, bI - 3.57, 0.012, z, z + 4.5, '#F2F4F7');
+    tira(bI - 7.4, bI - 7.25, 0.012, Math.max(CERCA, zj - 60), LEJOS, '#F2F4F7');
+    trazosGruesos(bI, Math.max(CERCA, zj - 20), zj + 140);
+    const et = P(bI + 1.75, 1.4, Math.max(CERCA + 2, Math.min(LEJOS - 5, zj + 20)));
+    if (et) ramal3D = {x:et[0], y:et[1], txt:'Carril de aceleración · incorpórate ←'};
+  }
   if (geo.contrario) tira(xI - desp, -1.75 - (geo.mi - 1) * 3.5 - desp, 0.005, CERCA, FINV, 'rgba(0,0,0,.18)');
   // tu carril iluminado
   const brillo = c3d.createLinearGradient(0, near[1], 0, far[1]);
@@ -3687,17 +4493,27 @@ function dibujar3D(){
   }
   // puente: del mapa, o el que ve la cámara (aparece a unos 60 m y se acerca mientras avanzas)
   if (carril.puenteCam && performance.now() - carril.puenteCam.t < 3000) { if (puenteCam.odo == null) puenteCam.odo = odo3d; } else if (puenteCam.odo != null && odo3d - puenteCam.odo > 70) puenteCam.odo = null;
-  const pt = mapa.puente || (puenteCam.odo != null && 60 - (odo3d - puenteCam.odo) > 2 ? {d:60 - (odo3d - puenteCam.odo), altura:null, nombre:'Puente'} : null);
-  if (pt && pt.d < 160 && !(mapa.limitacion && mapa.limitacion.altura != null && mapa.limitacion.d < 160)) {
+  const pt = (mapa.puente && Object.assign({}, mapa.puente, {d:mapa.puente.d - avanceMapa(mapa.puente.t)})) || (puenteCam.odo != null && 60 - (odo3d - puenteCam.odo) > 2 ? {d:60 - (odo3d - puenteCam.odo), altura:null, nombre:'Puente'} : null);
+  if (pt && pt.d < LEJOS && pt.d > -12 && !(mapa.limitacion && mapa.limitacion.altura != null && mapa.limitacion.d < 160)) {
     const z = pt.d, hP = pt.altura != null ? pt.altura : 5.5;
-    cosas.push({z:z + 8, d: () => {
-      for (const xp of [xI - 0.8, xD + 0.2]) bloque(P, xp - desp, xp + 0.6 - desp, 0, hP, z, z + 8, '#4A5566');
-      bloque(P, xI - 0.8 - desp, xD + 0.8 - desp, hP, hP + 1.2, z, z + 8, '#56657A');
-      const q = P(0, hP + 1.7, z);
-      if (q) chips.push({x:q[0], y:q[1], txt:pt.nombre + (pt.altura != null ? ' · ' + fmtM(pt.altura) : ''), col:'#5BD48A', pri:-1});
+    // ¿cabe tu vehículo? (con tu altura y el margen de seguridad de Ajustes)
+    const noPasa = pt.altura != null && cfg.vehiculo !== 'turismo' && cfg.alto > pt.altura - cfg.margenAlto / 100;
+    const colT = noPasa ? '#B4443C' : '#5E6B7E';
+    cosas.push({z:z + 4, d: () => {
+      // (la distancia del mapa es al eje del puente: el tablero se pinta centrado en ella, como lo ve la cámara)
+      // pilas a los lados y el tablero cruzando por encima de toda la carretera, con barandilla
+      for (const xp of [xI - 1.6, xD + 1.0, xI - 14, xD + 13.4]) bloque(P, xp - desp, xp + 0.6 - desp, 0, hP, z - 3, z + 3, '#4A5566');
+      bloque(P, xI - 22 - desp, xD + 22 - desp, hP, hP + 1.2, z - 4, z + 4, colT);
+      bloque(P, xI - 22 - desp, xD + 22 - desp, hP + 1.2, hP + 1.9, z - 4, z - 3.85, '#8A96A8');
+      // cartel de altura libre colgado encima de tu carril
+      const c = P(0, hP + 0.6, z - 4.05);
+      if (c) { const r = Math.max(9, Math.min(22, P0.f * 0.55 / Math.max(1, c[2]))); c3d.fillStyle = '#fff'; c3d.beginPath(); c3d.arc(c[0], c[1], r, 0, 2 * Math.PI); c3d.fill();
+        c3d.lineWidth = r * 0.22; c3d.strokeStyle = '#D33A2F'; c3d.stroke(); if (pt.altura != null) { c3d.fillStyle = '#111'; c3d.font = '800 ' + Math.round(r * 0.62) + 'px system-ui, sans-serif'; c3d.textAlign = 'center'; c3d.textBaseline = 'middle'; c3d.fillText(fmtM(pt.altura).replace(' m', ''), c[0], c[1] + 1); c3d.textBaseline = 'alphabetic'; } }
+      const q = P(0, hP + 2.6, z);
+      if (q) chips.push({x:q[0], y:q[1], txt:(noPasa ? '¡NO PASAS! ' : '') + pt.nombre + (pt.altura != null ? ' · ' + fmtM(pt.altura) + (cfg.vehiculo !== 'turismo' ? ' (tú ' + fmtM(cfg.alto) + ')' : '') : ''), col:noPasa ? '#FF5A4E' : '#5BD48A', pri:-1});
     }});
   }
-  const lm = mapa.limitacion;
+  const lm = mapa.limitacion && Object.assign({}, mapa.limitacion, {d:mapa.limitacion.d - avanceMapa(mapa.limitacion.t)});
   if (lm && lm.altura != null && lm.d < 160) {
     const z = lm.d, hP = lm.altura, colP = lm.mal.length ? '#B4443C' : '#56657A';
     cosas.push({z:z + 6, d: () => {
@@ -3729,7 +4545,7 @@ function dibujar3D(){
     const dD = p.dV, lD = p.latV;
     cosas.push({z:dD, d: () => figura(P0, p.cls, lD, dD, col)});
     const top = P0(lD, (c.al || 1.5) + 0.5, dD);
-    if (top && (p.d < 60 || p === L)) chips.push({x:top[0], y:top[1], txt:c.es + (p.aparcado ? ' aparcado' : (p.luz === 'blanca' ? ' de frente' : '')) + ' · ' + Math.round(p.d) + ' m', col:c.col, pri:p === L ? 0 : p.d});
+    if (top && (p.d < 80 || p === L || p.teAdelanta)) chips.push({x:top[0], y:top[1], txt:c.es + (p.teAdelanta && ahora - p.teAdelanta < 4000 ? ' te adelanta' : (p.aparcado ? ' aparcado' : (p.luz === 'blanca' ? ' de frente' : ''))) + ' · ' + Math.round(p.d) + ' m', col:p.teAdelanta && ahora - p.teAdelanta < 4000 ? '#F5A524' : c.col, pri:p === L ? 0 : p.d});
   }
   // señales vistas por la cámara y semáforos, en su sitio (distancia según su tamaño en la imagen)
   const fv = focal(), cxv = video.videoWidth / 2 + cfg.centro / 100 * video.videoWidth;
@@ -3768,8 +4584,10 @@ function dibujar3D(){
     const q = P(x.lado * 3.5, (CLASES[x.cls].al || 1.5) + 0.6, zf + 2);
     if (q) { chips.push({x:q[0], y:q[1], txt:'Punto ciego', col:'#F5A524', pri:-2}); }
   }
-  // tu vehículo
-  figura(P0, 'car', -desp * 0, -4.4, '#F4F7FB');
+  // tu vehículo, como en Tesla: blanco, de líneas suaves, con un halo azul debajo
+  poli([P0(-1.45, 0.005, -4.9), P0(1.45, 0.005, -4.9), P0(1.45, 0.005, 0.4), P0(-1.45, 0.005, 0.4)], 'rgba(76,194,255,.10)');
+  // (el camión propio se pinta algo transparente: es alto y si no taparía la carretera de delante)
+  if (esPesado()) { c3d.save(); c3d.globalAlpha = 0.5; figura(P0, 'truck', 0, -9.2, '#F4F7FB'); c3d.restore(); } else cocheSuave(P0, -desp * 0, -4.6, '#F4F7FB', 1.86, 4.7, 1.44, true);
   // marcas de distancia
   c3d.font = '600 10px system-ui, sans-serif'; c3d.fillStyle = PAL.texto; c3d.textAlign = 'left';
   for (const m of [10, 25]) { const q = P(xD + 0.6 - desp, 0, m); if (q && q[0] < W - 30) c3d.fillText(m + ' m', q[0] + 4, q[1]); }
@@ -3805,6 +4623,8 @@ function dibujar3D(){
   { const hv = $('#hudVia'), bajo = hv && hv.style.display !== 'none' && hv.offsetHeight ? hv.offsetTop + hv.offsetHeight + 8 : 0;
     const sz = Math.min(44, W / 10), cabenAlLado = hv ? (W - (hv.offsetLeft + hv.offsetWidth)) > sz * 2.1 * 3 : true;
     barraSenales(c3d, 0, cabenAlLado ? 112 : Math.max(112, bajo), W - 8, sz, ahora, 'der'); }
+  // vista de la rotonda desde arriba, como en un navegador (forma real del mapa y sus salidas numeradas)
+  if (dRot != null && dRot < 400 && mapa.rotondaProx && mapa.rotondaProx.info && !modoVideo) try { panelRotonda(c3d, W, H, mapa.rotondaProx.info, dRot); } catch(e) {}
   // entorno abajo a la izquierda
   c3d.textAlign = 'left'; c3d.font = '600 11px system-ui, sans-serif';
   const NOM_PAIS = {bosque:'bosque', arboles:'árboles', campo:'campo abierto', cultivo:'cultivos', pueblo:'casas', ciudad:'edificios', montana:'montaña', agua:'agua'};
@@ -3936,7 +4756,7 @@ function pintarAjustes(){
     if (a.custom === 'radar') {
       const f = document.createElement('div'); f.className = 'fila';
       const l = document.createElement('label'); const nMios = [...mapa.radares.values()].filter(r => r.mio).length;
-      l.textContent = 'Añadir un radar donde estás ahora (' + mapa.radares.size + ' radares guardados, ' + nMios + ' tuyos)';
+      const g = mapa.dgt; l.textContent = 'Añadir un radar donde estás ahora (' + nMios + ' tuyos · ' + (g ? 'DGT: ' + g.fijos + ' fijos, ' + g.tramos + ' de tramo, ' + g.moviles + ' tramos con radar móvil, lista del ' + (g.descargado ? new Date(g.descargado).toLocaleDateString('es-ES') : '?') : 'lista de la DGT aún no descargada') + ' · OpenStreetMap: ' + [...mapa.radares.values()].filter(r => !r.mio && !r.dgt).length + ')';
       const b = document.createElement('button'); b.type = 'button'; b.className = 'cerrar'; b.textContent = 'Añadir';
       b.onclick = () => { anadirRadarAqui(); pintarAjustes(); };
       f.append(l, b); cu.appendChild(f); continue;

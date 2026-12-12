@@ -1,5 +1,5 @@
 // VisiónRuta – service worker
-const CACHE = 'visionruta-build-20261209-17';
+const CACHE = 'visionruta-build-20261212-5';
 const MODELOS = 'visionruta-modelos';
 const APP = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const EXTERNOS = ['cdn.jsdelivr.net', 'storage.googleapis.com', 'tfhub.dev', 'www.kaggle.com'];
@@ -22,6 +22,8 @@ self.addEventListener('fetch', e => {
     }).catch(() => caches.match('./index.html')));
     return;
   }
+  // La lista de radares de la DGT cambia cada día: siempre de internet (la app guarda su propia copia para ir sin cobertura)
+  if (/radares_dgt\.json$/.test(u.pathname)) { e.respondWith(fetch(e.request, {cache:'no-store'})); return; }
   // Detector y librerías: se guardan la primera vez para ir sin cobertura
   const externo = EXTERNOS.includes(u.hostname);
   if (externo || u.origin === location.origin) {
