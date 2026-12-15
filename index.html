@@ -147,7 +147,7 @@ select{background:var(--panel2);color:var(--texto);border:1px solid var(--borde)
 
 <script>
 'use strict';
-const BUILD = 'build-20261212-5';
+const BUILD = 'build-20261215-6';
 // Detector: YOLO11n (mucho más preciso que el anterior). El modelo va en tu propio repositorio (yolo11n.onnx)
 const URL_ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
 const MODELO_YOLO = 'yolo11n.onnx', TAM_YOLO = 416;
@@ -208,14 +208,54 @@ function cargarScript(url){
     document.head.appendChild(s);
   });
 }
+// Motor de los modelos. Si el móvil tiene WebGPU (la gráfica), se usa. Si no, los modelos van en un hilo aparte
+// ("proxy"): así la pantalla, el 3D y la grabación no se congelan mientras se analiza cada imagen.
+let motorElegido = null;
+async function prepararMotor(){
+  if (motorElegido) return motorElegido;
+  let gpu = false;
+  try { gpu = !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch(e) {}
+  ort.env.wasm.wasmPaths = URL_ORT; ort.env.wasm.numThreads = 1;
+  motorElegido = gpu ? ['webgpu', 'wasm'] : ['hilo', 'wasm']; // si el hilo falla, como antes
+  return motorElegido;
+}
+// Los modelos en un hilo aparte (Web Worker): se comporta igual que una sesión normal (inputNames, outputNames, run)
+let hiloIA = null, hiloN = 0;
+const hiloEspera = new Map();
+function hilo(){
+  if (hiloIA) return hiloIA;
+  const codigo = `const ses = {};
+  self.onmessage = async e => { const m = e.data;
+    try {
+      if (m.cmd === 'init') { importScripts(m.ort + 'ort.wasm.min.js'); ort.env.wasm.wasmPaths = m.ort; ort.env.wasm.numThreads = 1; postMessage({id:m.id}); }
+      else if (m.cmd === 'crear') { const s = await ort.InferenceSession.create(new Uint8Array(m.buf), {executionProviders:['wasm'], graphOptimizationLevel:'all'}); ses[m.nombre] = s; postMessage({id:m.id, inputNames:s.inputNames, outputNames:s.outputNames}); }
+      else if (m.cmd === 'run') { const s = ses[m.nombre]; const r = await s.run({[s.inputNames[0]]: new ort.Tensor('float32', m.data, m.dims)}); const out = {}, tr = [];
+        for (const k in r) { out[k] = {data:r[k].data, dims:r[k].dims}; tr.push(r[k].data.buffer); } postMessage({id:m.id, out}, tr); }
+    } catch(err) { postMessage({id:m.id, error:String(err && err.message || err)}); }
+  };`;
+  const w = new Worker(URL.createObjectURL(new Blob([codigo], {type:'text/javascript'})));
+  w.onmessage = e => { const f = hiloEspera.get(e.data.id); if (!f) return; hiloEspera.delete(e.data.id); e.data.error ? f[1](new Error(e.data.error)) : f[0](e.data); };
+  const enviar = (msg, tr) => new Promise((ok, mal) => { const id = ++hiloN; hiloEspera.set(id, [ok, mal]); w.postMessage(Object.assign({id}, msg), tr || []); });
+  hiloIA = {enviar, listo: enviar({cmd:'init', ort:URL_ORT})};
+  return hiloIA;
+}
+async function crearEnHilo(nombre, buf){
+  const h = hilo(); await h.listo;
+  const r = await h.enviar({cmd:'crear', nombre, buf}, [buf]);
+  return {inputNames:r.inputNames, outputNames:r.outputNames, run: async feeds => {
+    const t = Object.values(feeds)[0], copia = new Float32Array(t.data); // se manda una copia (la entrada se reutiliza)
+    return (await h.enviar({cmd:'run', nombre, data:copia, dims:t.dims}, [copia.buffer])).out;
+  }};
+}
 function cargarDetector(){
   if (cargandoModelo) return cargandoModelo;
   cargandoModelo = (async () => {
     estadoCarga('Cargando el detector… la primera vez tarda un poco (unos 11 MB).');
     if (!window.ort) await cargarScript(URL_ORT + 'ort.webgpu.min.js');
-    ort.env.wasm.wasmPaths = URL_ORT; ort.env.wasm.numThreads = 1;
+    const eps = await prepararMotor();
     let sesion = null, motor = '';
-    for (const ep of ('gpu' in navigator ? ['webgpu', 'wasm'] : ['wasm'])) {
+    for (const ep of eps) {
+      if (ep === 'hilo') { try { sesion = await crearEnHilo('yolo', await (await fetch(MODELO_YOLO)).arrayBuffer()); motor = 'wasm'; break; } catch(e) { console.log('hilo yolo: ' + e.message); continue; } }
       try { sesion = await ort.InferenceSession.create(MODELO_YOLO, {executionProviders:[ep], graphOptimizationLevel:'all'}); motor = ep; break; } catch(e) {}
     }
     if (!sesion) throw new Error('el detector no arranca en este móvil');
@@ -267,12 +307,13 @@ function cargarSegmentador(){
   if (cargandoSeg) return cargandoSeg;
   cargandoSeg = (async () => {
     if (!window.ort) await cargarScript(URL_ORT + 'ort.webgpu.min.js');
-    ort.env.wasm.wasmPaths = URL_ORT; ort.env.wasm.numThreads = 1;
+    const eps = await prepararMotor();
     const trozos = await Promise.all(PARTES_SEG.map(u => fetch(u).then(r => { if (!r.ok) throw new Error('falta ' + u); return r.arrayBuffer(); })));
     const buf = new Uint8Array(trozos.reduce((a, b) => a + b.byteLength, 0));
     let pos = 0; for (const t of trozos) { buf.set(new Uint8Array(t), pos); pos += t.byteLength; }
     let sesion = null, motor = '';
-    for (const ep of ('gpu' in navigator ? ['webgpu', 'wasm'] : ['wasm'])) {
+    for (const ep of eps) {
+      if (ep === 'hilo') { try { sesion = await crearEnHilo('seg', buf.buffer.slice(0)); motor = 'wasm'; break; } catch(e) { console.log('hilo seg: ' + e.message); continue; } }
       try { sesion = await ort.InferenceSession.create(buf, {executionProviders:[ep], graphOptimizationLevel:'all'}); motor = ep; break; } catch(e) {}
     }
     if (!sesion) throw new Error('no arranca');
@@ -1525,7 +1566,7 @@ async function analizarRecorte(sn){
     const pide = 'Es un recorte ampliado de una señal o panel de tráfico en una carretera de España (lo lleva un ' + NOMBRE_VEH[cfg.vehiculo] + '). ' +
       'Copia en "texto" TODO lo que pone, tal cual (destinos, carreteras como A-32, distancias, salidas, carriles, números). Si es una señal sin texto, pon en "texto" su nombre corto oficial (por ejemplo: Velocidad máxima 60, Sentido obligatorio, Intersección de sentido giratorio obligatorio, Ceda el paso, Curva peligrosa a la derecha), nunca una frase larga. ' +
       'En "significado" explica en una frase corta qué indica, incluido el dibujo (rotonda y a dónde lleva cada salida, flechas de carril, desvío, fin de carril...). ' +
-      'Responde SOLO con JSON: {"texto":"","significado":"","tipo":"prohibicion|obligacion|peligro|indicacion|obras|semaforo|panel","valor":null,"codigo":"","dibujo":"rotonda|flechas|salida|desvio|fin_carril|ninguno","legible":true}. Si no se puede leer, legible false. No inventes.';
+      'Responde SOLO con JSON: {"texto":"","significado":"","tipo":"prohibicion|obligacion|peligro|indicacion|obras|semaforo|panel","valor":null,"codigo":"","dibujo":"rotonda|flechas|salida|desvio|fin_carril|ninguno","legible":true}. Si no se puede leer, legible false. Si en el recorte NO hay claramente una señal o un panel de tráfico (un reflejo, una luz, un coche, el salpicadero, algo borroso o una mancha), responde legible false. No inventes ni adivines.';
     const cuerpo = c => JSON.stringify({contents:[{parts:[{text:pide}, {inline_data:{mime_type:'image/jpeg', data:b64}}]}],
       generationConfig:Object.assign({temperature:0.1, responseMimeType:'application/json', maxOutputTokens:2048}, c ? {thinkingConfig:{thinkingBudget:0}} : {})});
     const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modeloIA + ':generateContent';
@@ -1776,6 +1817,8 @@ function detectarCarriles(){
   // si en un momento no se ve claro el salpicadero, se mantiene el que ya se conocía
   if (esc.capo != null) { carril.capo = carril.capo == null ? esc.capo : carril.capo * 0.85 + esc.capo * 0.15; carril.nCapo = (carril.nCapo || 0) + 1; }
   else if (carril.capo == null) carril.capo = LH;
+  // Si el salpicadero o el capó tapan casi media imagen, la carretera se ve muy pequeña y casi nada se detecta bien
+  if (carril.nCapo >= 30 && carril.capo < LH * 0.62) avisar('apuntar', 'Sube o inclina el móvil hacia la carretera: el salpicadero tapa casi media imagen', 'aviso', 90000);
   // El horizonte: donde se juntan tus dos líneas; si aún no lo sabe, donde acaba el cielo; si no, el ajuste
   // (el del cielo se mide en cada imagen y no se desvía; el de las líneas solo se usa si no hay cielo claro, de noche)
   // (el del cielo se limita a una franja creíble: con árboles o edificios delante se iba arriba y las líneas apuntaban al cielo;
@@ -3812,7 +3855,10 @@ function senalesVisibles(ahora){
   const poner = (k, inf, t) => { if (!inf) return; const firma = inf.t + (inf.valor || '') + (inf.t === 'panel' ? inf.texto : ''); if (vistas.has(firma)) return; vistas.add(firma); out.push({k, inf, t}); };
   for (const p of pistas) if (p.cls === 'traffic light' && p.semaforo) poner('sem' + p.id, infoSenal({sem:p.semaforo}), ahora);
   const todas = ia.senales.filter(x => ahora - x.t < 20000).map(x => ({k:x.k, inf:/^local|^lim/.test(x.k) ? null : infoSenal(x), t:x.t}));
-  for (const s of senRecientes.values()) todas.push({k:'cam' + s.id, inf:infoSenal(s), t:s.t0});
+  // Con la IA puesta, solo salen las señales que la IA ha leído de verdad (fuera los "Leyendo…" de reflejos y manchas).
+  // Sin IA, solo las que la cámara ha visto firmes varias veces seguidas.
+  const conIA = cfg.iaActiva && claveGemini();
+  for (const s of senRecientes.values()) if (s.lectura || s.limite || (!conIA && s.hits >= 6)) todas.push({k:'cam' + s.id, inf:infoSenal(s), t:s.t0});
   todas.sort((a, b) => b.t - a.t).forEach(x => poner(x.k, x.inf, x.t));
   return out.slice(0, 4);
 }
@@ -4216,7 +4262,7 @@ function esRotonda(l){ return l && (l.dibujo === 'rotonda' || /R-402|P-4\b/.test
 function buscarRotondas(){
   for (const sn of senLocal) if (sn.lectura && !sn.rotOk) { sn.rotOk = 1; if (esRotonda(sn.lectura)) marcarRotonda(sn.d != null ? Math.max(30, sn.d + 40) : 80, 'señal'); }
   for (const sn of ia.senales) if (!sn.rotOk) { sn.rotOk = 1; if (esRotonda(sn)) marcarRotonda(80, 'señal'); }
-  if (carril.forma && /rotonda/.test(carril.forma) && rotondaDist() == null) marcarRotonda(12, 'cámara');
+  // (la rotonda ya no se saca solo de la curva que ve la cámara: confundía giros cerrados con rotondas)
 }
 function panelRotonda(c, W, H, inf, d){
   const S = Math.max(96, Math.min(150, Math.min(W, H) * 0.34)), x0 = 8, y0 = H - 34 - S, cx = x0 + S / 2, cy = y0 + S * 0.44;
